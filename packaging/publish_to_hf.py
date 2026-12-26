@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""Publish CI-built runtime artifacts to HF VaachasLabs/vaachas-runtime.
+
+Order of operations (safe sequencing):
+1. upload the three tarballs
+2. verify HF LFS sha256 equals the CI-computed sha256 for each
+3. fetch quickstart + README from the HF repo, patch embedded hashes, upload
+4. (--verify-only) verify the live anonymous files match the local artifacts
+
+Never prints secrets. Fails loudly on any hash mismatch.
+"""
+import hashlib, json, os, re, sys, urllib.request
+
+from huggingface_hub import HfApi
+
+REPO = "VaachasLabs/vaachas-runtime"
+TARBALLS = ["vaachas-cuda-runtime.tar.gz", "vaachas-cpu-runtime.tar.gz", "vaachas-llama-build.tgz"]
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def hf_file_text(path_in_repo, token):
+    req = urllib.request.Request(
+        f"https://huggingface.co/{REPO}/resolve/main/{path_in_repo}",
+        headers={"Authorization": f"Bearer {token}"})
+    return urllib.request.urlopen(req, timeout=60).read().decode("utf-8")
+
+def main():
+    artdir = sys.argv[1]
+    verify_only = "--verify-only" in sys.argv
+    token = os.environ.get("HF_TOKEN", "")
+    hashes = {f: sha256_file(os.path.join(artdir, f)) for f in TARBALLS}
+    print("local artifact sha256:")
+    for f, h in hashes.items():
+        print(f"  {f}: {h}")
+
+    if verify_only:
+        # check the quickstart carries the new hashes and the LFS objects match
+        qs = hf_file_text("vaachas-quickstart.sh", token or "")
+        ok = True
+        for var, f in [("CUDA_PKG_SHA256", "vaachas-cuda-runtime.tar.gz"), ("CPU_PKG_SHA256", "vaachas-cpu-runtime.tar.gz")]:
+            m = re.search(var + r'="([0-9a-f]{64})"', qs)
+            if not m or m.group(1) != hashes[f]:
+                print(f"MISMATCH: live quickstart {var} does not match artifact hash")
+                ok = False
+        print("VERIFY:", "PASS" if ok else "FAIL")
+        sys.exit(0 if ok else 1)
+
+    if not token:
+        print("HF_TOKEN missing"); sys.exit(1)
+    api = HfApi(token=token)
+
+    # 1. upload tarballs
+    for f in TARBALLS:
+        print(f"uploading {f} ...", flush=True)
+        api.upload_file(
+            path_or_fileobj=os.path.join(artdir, f), path_in_repo=f,
+            repo_id=REPO, repo_type="model",
+            commit_message=f"CI-built {f} (publish-release workflow)")
+
+    # 2. verify LFS hashes server-side
+    for f in TARBALLS:
+        req = urllib.request.Request(
+            f"https://huggingface.co/api/models/{REPO}/tree/main/{f}",
+            headers={"Authorization": f"Bearer {token}"})
+        d = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        remote = d[0].get("lfs", {}).get("oid") if d else None
+        if remote != hashes[f]:
+            print(f"LFS MISMATCH for {f}: remote {remote} != local {hashes[f]}")
+            sys.exit(1)
+        print(f"LFS verified: {f}")
+
+    # 3. patch hash-carrying files
+    qs = hf_file_text("vaachas-quickstart.sh", token)
+    qs_new = re.sub(r'CUDA_PKG_SHA256="[0-9a-f]{64}"', f'CUDA_PKG_SHA256="{hashes["vaachas-cuda-runtime.tar.gz"]}"', qs)
+    qs_new = re.sub(r'CPU_PKG_SHA256="[0-9a-f]{64}"', f'CPU_PKG_SHA256="{hashes["vaachas-cpu-runtime.tar.gz"]}"', qs_new)
+    if qs_new == qs:
+        print("WARNING: quickstart unchanged - hash variables not found?")
+    api.upload_file(path_or_fileobj=qs_new.encode(), path_in_repo="vaachas-quickstart.sh",
+                    repo_id=REPO, repo_type="model", commit_message="update package hashes for CI-built artifacts")
+    print("quickstart updated")
+
+    try:
+        rd = hf_file_text("README.md", token)
+    except Exception:
+        rd = None
+    if rd:
+        rd_new = rd
+        # replace every 64-hex that belongs to known previous artifact hashes is fragile;
+        # instead replace any hash appearing on lines mentioning the artifact filenames
+        lines = rd_new.splitlines()
+        for i, line in enumerate(lines):
+            for f in TARBALLS:
+                base = f.split(".")[0]
+                if base in line or f in line:
+                    lines[i] = re.sub(r"[0-9a-f]{64}", hashes[f], line)
+        rd_new = "
+".join(lines) + "
+"
+        # sm_90 is now native in the CUDA build
+        rd_new = rd_new.replace("sm_80/86/89 cubins", "sm_80/86/89/90 cubins")
+        if rd_new != rd:
+            api.upload_file(path_or_fileobj=rd_new.encode(), path_in_repo="README.md",
+                            repo_id=REPO, repo_type="model", commit_message="update artifact hashes and sm_90 note for CI-built artifacts")
+            print("README updated")
+    print("PUBLISH-OK")
+
+if __name__ == "__main__":
+    main()

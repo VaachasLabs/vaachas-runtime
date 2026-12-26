@@ -1,0 +1,54 @@
+name: publish-release
+
+# Manual publication of CI-built runtime artifacts to Hugging Face.
+# Downloads artifacts from a completed release-build run, uploads the three
+# distribution tarballs to HF VaachasLabs/vaachas-runtime, verifies the LFS
+# object hashes match the CI-computed sha256, then updates the hash-carrying
+# quickstart/README files in the HF repo and verifies them live.
+# Requires the HF_TOKEN actions secret (write access to VaachasLabs/vaachas-runtime).
+
+on:
+  workflow_dispatch:
+    inputs:
+      artifacts_run_id:
+        description: 'release-build run id whose artifacts should be published'
+        required: true
+        type: string
+
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download artifacts from build run
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: VaachasLabs/vaachas-runtime
+          run-id: ${{ inputs.artifacts_run_id }}
+          pattern: '*-release'
+          merge-multiple: true
+          path: artifacts
+
+      - name: Audit and hash artifacts
+        run: |
+          set -euo pipefail
+          ls -la artifacts/
+          for f in vaachas-cuda-runtime.tar.gz vaachas-cpu-runtime.tar.gz vaachas-llama-build.tgz; do
+            [ -f "artifacts/$f" ] || { echo "missing artifact: $f"; exit 1; }
+          done
+          sha256sum artifacts/*.tar.gz artifacts/*.tgz | tee artifacts/SHA256SUMS.txt
+
+      - name: Install publisher deps
+        run: python3 -m pip install --quiet huggingface_hub
+
+      - name: Publish to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 packaging/publish_to_hf.py artifacts
+
+      - name: Verify live downloads carry the new hashes
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 packaging/publish_to_hf.py artifacts --verify-only
