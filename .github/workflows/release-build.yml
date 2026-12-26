@@ -41,13 +41,19 @@ jobs:
 
   cpu-artifacts:
     runs-on: ubuntu-latest
+    container:
+      image: ubuntu:22.04
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake libssl3 libgomp1
-          sudo rm -rf /var/lib/apt/lists/*
+          apt-get update
+          apt-get install -y --no-install-recommends cmake git build-essential gcc-12 g++-12 libssl3 libgomp1 ca-certificates
+          rm -rf /var/lib/apt/lists/*
+      - name: Select gcc-12 toolchain
+        run: |
+          echo "CC=gcc-12" >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
       - name: Build and package CPU artifacts
         run: bash packaging/build-cpu-release.sh
       - name: Upload CPU artifacts
