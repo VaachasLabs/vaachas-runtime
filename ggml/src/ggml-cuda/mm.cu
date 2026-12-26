@@ -494,7 +494,11 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
     if (ggml_cuda_is_vaachas_type(src0->type)) {
         static const int64_t cublas_min_tokens = [] {
             const char * env = getenv("GGML_VAACHAS_CUBLAS_MIN_TOKENS");
+#if defined(GGML_USE_HIP)
+            return env != nullptr ? (int64_t) atoi(env) : int64_t(9);
+#else
             return env != nullptr ? (int64_t) atoi(env) : int64_t(64);
+#endif
         }();
         if (src0->type != GGML_TYPE_VQ4G128_V2 && src1->ne[1] >= cublas_min_tokens &&
                 src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32) {
