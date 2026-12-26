@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 
 ARCHS="${CUDA_ARCHS:-80;86;89;90}"
 echo "== configure (archs: $ARCHS)"
-cmake -B build-cuda -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="$ARCHS" -DCMAKE_BUILD_TYPE=Release
+cmake -B build-cuda -DGGML_CUDA=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_CUDA_ARCHITECTURES="$ARCHS" -DCMAKE_BUILD_TYPE=Release
 echo "== build"
 cmake --build build-cuda -j"$(nproc)" --target llama-server
 
