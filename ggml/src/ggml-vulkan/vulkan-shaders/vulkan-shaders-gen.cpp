@@ -51,6 +51,14 @@ const std::vector<std::string> type_names = {
     "f8_e4m3",
 };
 
+const std::array<std::string, 5> vaachas_v2_type_names = {
+    "vt3w6656v2",
+    "vt3w4096v2",
+    "vt2w6656v2",
+    "vt2w19968v2",
+    "vq4g128v2",
+};
+
 enum MatMulIdType {
     NONE,
     DEFAULT,
@@ -524,6 +532,17 @@ void process_shaders() {
     // bf16 dst variants of the mat-vec shaders (same kernels, one F32->BF16 rounding at the store)
     const std::map<std::string, std::string> dmmv_bf16_dict = {{"DATA_D_BF16", "1"}, {"D_TYPE", "uint16_t"}};
 
+    auto const &mmvq_spv = [&](const std::string& tname, const std::string& d_sfx, const std::string& sub_sfx, bool id) {
+        const std::string data_a_key = "DATA_A_" + to_uppercase(tname);
+        std::map<std::string, std::string> d_dict = d_sfx == "f32" ? std::map<std::string, std::string>{{"D_TYPE", "float"}} : dmmv_bf16_dict;
+        std::map<std::string, std::string> dict = {{data_a_key, "1"}, {"FLOAT_TYPEV2", "vec2"}, {"ACC_TYPE", "float"}, {"FLOAT_TYPE", "float"}};
+        if (id) dict["MUL_MAT_ID"] = "1";
+        if (sub_sfx == "_subgroup") dict["USE_SUBGROUP_ADD"] = "1";
+        if (sub_sfx == "_subgroup_no_shmem") dict["USE_SUBGROUP_ADD_NO_SHMEM"] = "1";
+        string_to_spv(std::string("mul_mat_vec") + (id ? "_id" : "") + "_" + tname + "_q8_1_" + d_sfx + sub_sfx, "mul_mat_vecq.comp",
+                      merge_maps(merge_maps(base_dict, d_dict), dict));
+    };
+
     for (const auto& tname : type_names) {
         // mul mat vec
         std::string data_a_key = "DATA_A_" + to_uppercase(tname);
@@ -585,19 +604,10 @@ void process_shaders() {
         }
 
         if (has_mmvq_shader(tname)) {
-            auto const &mmvq_spv = [&](const std::string& d_sfx, const std::string& sub_sfx, bool id) {
-                std::map<std::string, std::string> d_dict = d_sfx == "f32" ? std::map<std::string, std::string>{{"D_TYPE", "float"}} : dmmv_bf16_dict;
-                std::map<std::string, std::string> dict = {{data_a_key, "1"}, {"FLOAT_TYPEV2", "vec2"}, {"ACC_TYPE", "float"}, {"FLOAT_TYPE", "float"}};
-                if (id) dict["MUL_MAT_ID"] = "1";
-                if (sub_sfx == "_subgroup") dict["USE_SUBGROUP_ADD"] = "1";
-                if (sub_sfx == "_subgroup_no_shmem") dict["USE_SUBGROUP_ADD_NO_SHMEM"] = "1";
-                string_to_spv(std::string("mul_mat_vec") + (id ? "_id" : "") + "_" + tname + "_q8_1_" + d_sfx + sub_sfx, "mul_mat_vecq.comp",
-                              merge_maps(merge_maps(base_dict, d_dict), dict));
-            };
             for (const auto& d_sfx : {"f32", "bf16"}) {
                 for (const auto& sub_sfx : {"", "_subgroup", "_subgroup_no_shmem"}) {
-                    mmvq_spv(d_sfx, sub_sfx, false);
-                    mmvq_spv(d_sfx, sub_sfx, true);
+                    mmvq_spv(tname, d_sfx, sub_sfx, false);
+                    mmvq_spv(tname, d_sfx, sub_sfx, true);
                 }
             }
         }
@@ -637,13 +647,6 @@ void process_shaders() {
         string_to_spv("get_rows_" + tname + "_f32", shader, merge_maps(merge_maps(base_dict, {{"TEMP_TYPE", "FLOAT_TYPE"}, {data_a_key, "1"}, {"B_TYPE", "int"}, {"D_TYPE", "float"}}), vec4_f32_dst));
     }
 
-    const std::array<std::string, 5> vaachas_v2_type_names = {
-        "vt3w6656v2",
-        "vt3w4096v2",
-        "vt2w6656v2",
-        "vt2w19968v2",
-        "vq4g128v2",
-    };
     for (const auto& tname : vaachas_v2_type_names) {
         const std::string data_a_key = "DATA_A_" + to_uppercase(tname);
         const std::map<std::string, std::string> type_dict = merge_maps(base_dict, {{data_a_key, "1"}});
@@ -651,6 +654,11 @@ void process_shaders() {
         string_to_spv("get_rows_" + tname, "get_rows_quant.comp", merge_maps(type_dict, {{"TEMP_TYPE", "FLOAT_TYPE"}, {"B_TYPE", "int"}, {"D_TYPE", "float16_t"}}));
         string_to_spv("get_rows_" + tname + "_f32", "get_rows_quant.comp", merge_maps(type_dict, {{"TEMP_TYPE", "FLOAT_TYPE"}, {"B_TYPE", "int"}, {"D_TYPE", "float"}}));
         string_to_spv("cpy_" + tname + "_f32", "cpy_from_vaachas_v2.comp", merge_maps(type_dict, {{"D_TYPE", "float"}}));
+        for (const auto& d_sfx : {"f32", "bf16"}) {
+            for (const auto& sub_sfx : {"", "_subgroup", "_subgroup_no_shmem"}) {
+                mmvq_spv(tname, d_sfx, sub_sfx, false);
+            }
+        }
     }
 
     string_to_spv("get_rows_i32", "get_rows.comp", {{"TEMP_TYPE", "uint"}, {"A_TYPE", "uint"}, {"B_TYPE", "int"}, {"D_TYPE", "uint"}});
@@ -1188,6 +1196,9 @@ void write_output_files(const char * header, const char * source) {
             write_mat_vec_shaders(tname, "f16", false, "_native");
             write_mat_vec_shaders(tname, "f32", true, "_native");
         }
+    }
+    for (const auto & tname : vaachas_v2_type_names) {
+        write_mat_vec_shaders(tname, "q8_1", false, "");
     }
     hdr.close();
     src.close();

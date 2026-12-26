@@ -449,6 +449,7 @@ struct block_vq4g128v2
 };
 
 #if defined(DATA_A_VT3W6656V2)
+#define DATA_A_VAACHAS_V2 1
 #define QUANT_K 6656
 #define QUANT_R 1
 #define A_TYPE block_vt3w6656v2
@@ -461,6 +462,7 @@ struct block_vq4g128v2
 #endif
 
 #if defined(DATA_A_VT3W4096V2)
+#define DATA_A_VAACHAS_V2 1
 #define QUANT_K 4096
 #define QUANT_R 1
 #define A_TYPE block_vt3w4096v2
@@ -473,6 +475,7 @@ struct block_vq4g128v2
 #endif
 
 #if defined(DATA_A_VT2W6656V2)
+#define DATA_A_VAACHAS_V2 1
 #define QUANT_K 6656
 #define QUANT_R 1
 #define A_TYPE block_vt2w6656v2
@@ -485,6 +488,7 @@ struct block_vq4g128v2
 #endif
 
 #if defined(DATA_A_VT2W19968V2)
+#define DATA_A_VAACHAS_V2 1
 #define QUANT_K 19968
 #define QUANT_R 1
 #define A_TYPE block_vt2w19968v2
@@ -497,6 +501,7 @@ struct block_vq4g128v2
 #endif
 
 #if defined(DATA_A_VQ4G128V2)
+#define DATA_A_VAACHAS_V2 1
 #define QUANT_K 6656
 #define QUANT_R 1
 #define A_TYPE block_vq4g128v2

@@ -681,8 +681,133 @@ FLOAT_TYPE dot_a_tile(const a_tile t) {
 }
 #endif
 
+#if defined(DATA_A_VAACHAS_V2)
+#include "vaachas_v2.glsl"
+
+uint vaachas_v2_packed_i8_byte(const int v) {
+    return uint(v < 0 ? 256 + v : v) & 0xffu;
+}
+
+#if defined(VAACHAS_V2_VT)
+
+int vaachas_v2_vt_mmvq_trit(const uint ib, const uint block_base, const uint qs_bytes,
+                            const uint qb, const uint qhbytes,
+                            const uint unit, const uint j) {
+    const bool is_qs = j < 5u*qb;
+    uint digit;
+    uint byte_index;
+    if (is_qs) {
+        digit = j / qb;
+        const uint jb = j - digit*qb;
+        byte_index = block_base + unit*qb + jb;
+    } else {
+        const uint hj = j - 5u*qb;
+        const uint h = hj / 4u;
+        digit = hj - h*4u;
+        byte_index = block_base + qs_bytes + unit*qhbytes + h;
+    }
+    const uint qbyte = vaachas_v2_u8(ib, byte_index);
+    return is_qs ? vaachas_v2_trit_qs(qbyte, digit) : vaachas_v2_trit_qh(qbyte, digit);
+}
+
+FLOAT_TYPE mmvq_dot_product(const uint ib_a, const uint iqs) {
+    const uint blocks_per_row = uint(QUANT_K) / uint(QUANT_K_Q8_1);
+    const uint ib = ib_a / blocks_per_row;
+    const uint ib32 = ib_a - ib*blocks_per_row;
+
+    const uint nplanes = uint(VAACHAS_V2_NPLANES);
+    const uint qb = uint(VAACHAS_V2_QB);
+    const uint qhbytes = uint(VAACHAS_V2_QH_GROUP_BYTES);
+    const uint group = 5u*qb + 4u*qhbytes;
+    const uint subs = group / uint(QUANT_K_Q8_1);
+    const uint qs_bytes = nplanes*4u*qb;
+    const uint qh_bytes = nplanes*4u*qhbytes;
+    const uint sb_bytes = qs_bytes + qh_bytes + uint(VAACHAS_V2_COEFF_BYTES);
+
+    const uint g = ib32 / subs;
+    const uint sub = ib32 - g*subs;
+    const uint sb = g / 4u;
+    const uint gg = g - sb*4u;
+    const uint block_base = 8u*nplanes + sb*sb_bytes;
+    const uint ebase = sub*uint(QUANT_K_Q8_1);
+
+    float sum = 0.0f;
+    for (uint plane = 0u; plane < nplanes; ++plane) {
+        const uint unit = plane*4u + gg;
+        const float cmin = vaachas_v2_f32le(ib, plane*4u);
+        const float cstep = vaachas_v2_f32le(ib, 4u*nplanes + plane*4u);
+        const float coeff = float(vaachas_v2_u8(ib, block_base + qs_bytes + qh_bytes + unit));
+        const float cf = cmin + coeff*cstep;
+
+        int32_t q_sum = 0;
+        for (uint w = 0u; w < 8u; ++w) {
+            uint packed = 0u;
+            for (uint lane = 0u; lane < 4u; ++lane) {
+                const uint j = ebase + 4u*w + lane;
+                const int trit = vaachas_v2_vt_mmvq_trit(ib, block_base, qs_bytes, qb, qhbytes, unit, j);
+                packed |= vaachas_v2_packed_i8_byte(trit) << (8u*lane);
+            }
+            q_sum += dotPacked4x8EXT(int32_t(packed), cache_b_qs[w]);
+        }
+        sum += cf*float(q_sum);
+    }
+    return FLOAT_TYPE(float(cache_b_ds.x)*sum);
+}
+
+#elif defined(VAACHAS_V2_VQ4)
+
+struct a_tile {
+    int32_t qs[8];
+    float d;
+};
+
+a_tile load_a_tile(const uint ib_a, const uint iqs) {
+    a_tile t;
+
+    const uint blocks_per_row = uint(QUANT_K) / uint(QUANT_K_Q8_1);
+    const uint ib = ib_a / blocks_per_row;
+    const uint ib32 = ib_a - ib*blocks_per_row;
+    const uint group = uint(VAACHAS_V2_GROUP);
+    const uint subs = group / uint(QUANT_K_Q8_1);
+    const uint g = ib32 / subs;
+    const uint sub = ib32 - g*subs;
+    const uint ebase = sub*uint(QUANT_K_Q8_1);
+
+    const uint bits = vaachas_v2_u8(ib, 2u*g) | (vaachas_v2_u8(ib, 2u*g + 1u) << 8u);
+    t.d = unpackHalf2x16(bits).x;
+
+    [[unroll]] for (uint w = 0u; w < 8u; ++w) {
+        uint packed = 0u;
+        [[unroll]] for (uint lane = 0u; lane < 4u; ++lane) {
+            const uint j = ebase + 4u*w + lane;
+            const uint qbyte = vaachas_v2_u8(ib, uint(VAACHAS_V2_QS_OFFSET) + g*uint(VAACHAS_V2_QS_GROUP_BYTES) + (j & 63u));
+            const uint nibble = j < 64u ? (qbyte & 0x0fu) : (qbyte >> 4u);
+            packed |= vaachas_v2_packed_i8_byte(int(nibble) - 7) << (8u*lane);
+        }
+        t.qs[w] = int32_t(packed);
+    }
+
+    return t;
+}
+
+FLOAT_TYPE dot_a_tile(const a_tile t) {
+    int32_t q_sum = 0;
+    [[unroll]] for (uint w = 0u; w < 8u; ++w) {
+        q_sum += dotPacked4x8EXT(t.qs[w], cache_b_qs[w]);
+    }
+    return FLOAT_TYPE(float(cache_b_ds.x)*t.d*float(q_sum));
+}
+
+#else
+#error unsupported vaachas v2 type
+#endif
+
+#endif
+
 // Non-hoisted path (legacy 4/8-bit types and Q2_K): reproduce the base per-column
 // load+dot without an indexed a_tile array.
+#if !defined(VAACHAS_V2_VT)
 FLOAT_TYPE mmvq_dot_product(const uint ib_a, const uint iqs) {
     return dot_a_tile(load_a_tile(ib_a, iqs));
 }
+#endif

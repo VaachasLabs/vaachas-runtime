@@ -6,6 +6,8 @@
 #define GGML_COMMON_IMPL_CPP
 #include "ggml-common.h"
 
+static bool ggml_vk_is_vaachas_v2_type(ggml_type type);
+
 static vk_device_architecture get_device_architecture(const vk::PhysicalDevice& device) {
     vk::PhysicalDeviceProperties props = device.getProperties();
 
@@ -4078,7 +4080,7 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
             create_mat_vec_pipelines(device->pipeline_dequant_mul_mat_vec_f16[w][GGML_TYPE_NVFP4][i], OCP_DMMV_SHADERS(arr_dmmv_nvfp4_f16, reduc16), mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq, i+1}, true, use_subgroups16, force_subgroup_size16);
             create_mat_vec_pipelines(device->pipeline_dequant_mul_mat_vec_f16[w][GGML_TYPE_F8_E4M3][i], FP8_DMMV_SHADERS(arr_dmmv_f8_e4m3_f16, reduc16), mul_mat_vec_num_bindings, sizeof(vk_mat_vec_push_constants), {rm_iq, 1, 1}, {wg_size_subgroup16, rm_iq, i+1}, true, use_subgroups16, force_subgroup_size16);
 
-            if (device->integer_dot_product) {
+            if (device->integer_dot_product || device->integer_dot_product_supported) {
                 const uint32_t subgroup_size_int = (device->vendor_id == VK_VENDOR_ID_INTEL && device->subgroup_size_control) ? device->subgroup_min_size : device->subgroup_size;
                 const uint32_t wg_size_subgroup_int = (w == DMMV_WG_SIZE_SUBGROUP) ? subgroup_size_int : (subgroup_size_int * 4);
 
@@ -4102,11 +4104,19 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
                     {GGML_TYPE_IQ1_S, arr_dmmv_iq1_s_q8_1[reduc], rm_iq_int(i)},
                     {GGML_TYPE_IQ1_M, arr_dmmv_iq1_m_q8_1[reduc], rm_iq_int(i)},
                     {GGML_TYPE_IQ4_XS, arr_dmmv_iq4_xs_q8_1[reduc], rm_stdq_int},
+                    {GGML_TYPE_VT3W6656_V2, arr_dmmv_vt3w6656v2_q8_1[reduc], 1},
+                    {GGML_TYPE_VT3W4096_V2, arr_dmmv_vt3w4096v2_q8_1[reduc], 1},
+                    {GGML_TYPE_VT2W6656_V2, arr_dmmv_vt2w6656v2_q8_1[reduc], 1},
+                    {GGML_TYPE_VT2W19968_V2, arr_dmmv_vt2w19968v2_q8_1[reduc], 1},
+                    {GGML_TYPE_VQ4G128_V2, arr_dmmv_vq4g128v2_q8_1[reduc], 1},
                 };
 
                 const bool use_four_rows = is_rdna3_or_4 && i >= 4;
                 const bool rdna4_amd_prop = device->architecture == AMD_RDNA4 && device->driver_id == vk::DriverId::eAmdProprietary;
                 for (const auto & shader : shaders) {
+                    if (!device->integer_dot_product && !ggml_vk_is_vaachas_v2_type(shader.type)) {
+                        continue;
+                    }
                     // Four rows can be slower for these quants on the AMD proprietary driver.
                     const bool use_default_rows = rdna4_amd_prop &&
                         (shader.type == GGML_TYPE_Q3_K || shader.type == GGML_TYPE_Q5_K || shader.type == GGML_TYPE_IQ4_XS);
@@ -5805,9 +5815,11 @@ vk_device ggml_vk_get_device(size_t idx) {
         device->integer_dot_signed = shader_integer_dot_product_props.integerDotProduct4x8BitPackedSignedAccelerated;
         device->integer_dot_mixed = shader_integer_dot_product_props.integerDotProduct4x8BitPackedMixedSignednessAccelerated;
         device->integer_dot_unsigned = shader_integer_dot_product_props.integerDotProduct4x8BitPackedUnsignedAccelerated;
-        device->integer_dot_product = device->integer_dot_product && (device->integer_dot_signed || device->integer_dot_mixed);
+        device->integer_dot_product_supported = device->integer_dot_product;
+        device->integer_dot_product = device->integer_dot_product_supported && (device->integer_dot_signed || device->integer_dot_mixed);
         if (ggml_vk_integer_dot_broken(device->driver_id, device->properties.deviceID)) {
             device->integer_dot_product = false;
+            device->integer_dot_product_supported = false;
         }
 
         device->min_imported_host_pointer_alignment = external_memory_host_props.minImportedHostPointerAlignment;
@@ -5966,7 +5978,7 @@ vk_device ggml_vk_get_device(size_t idx) {
 
         VkPhysicalDeviceShaderIntegerDotProductFeaturesKHR shader_integer_dot_product_features {};
         shader_integer_dot_product_features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_INTEGER_DOT_PRODUCT_FEATURES_KHR;
-        if (device->integer_dot_product) {
+        if (device->integer_dot_product_supported) {
             last_struct->pNext = (VkBaseOutStructure *)&shader_integer_dot_product_features;
             last_struct = (VkBaseOutStructure *)&shader_integer_dot_product_features;
             device_extensions.push_back("VK_KHR_shader_integer_dot_product");
@@ -6086,6 +6098,9 @@ vk_device ggml_vk_get_device(size_t idx) {
 
         device->multi_add = device->properties.limits.maxPushConstantsSize >= sizeof(vk_op_multi_add_push_constants) &&
                             getenv("GGML_VK_DISABLE_MULTI_ADD") == nullptr;
+
+        device->integer_dot_product_supported = device->integer_dot_product_supported && shader_integer_dot_product_features.shaderIntegerDotProduct;
+        device->integer_dot_product = device->integer_dot_product && device->integer_dot_product_supported;
 
         device->shader_int64 = device_features2.features.shaderInt64;
         // Disable BDA on MoltenVK due to https://github.com/KhronosGroup/MoltenVK/issues/2876
@@ -7275,6 +7290,11 @@ static vk_pipeline ggml_vk_get_dequantize_mul_mat_vec(ggml_backend_vk_context * 
             case GGML_TYPE_IQ1_S:
             case GGML_TYPE_IQ1_M:
             case GGML_TYPE_IQ4_XS:
+            case GGML_TYPE_VT3W6656_V2:
+            case GGML_TYPE_VT3W4096_V2:
+            case GGML_TYPE_VT2W6656_V2:
+            case GGML_TYPE_VT2W19968_V2:
+            case GGML_TYPE_VQ4G128_V2:
                 break;
             default:
                 return nullptr;
@@ -7311,6 +7331,11 @@ static vk_pipeline ggml_vk_get_dequantize_mul_mat_vec(ggml_backend_vk_context * 
         case GGML_TYPE_TQ1_0:
         case GGML_TYPE_TQ2_0:
         case GGML_TYPE_F8_E4M3:
+        case GGML_TYPE_VT3W6656_V2:
+        case GGML_TYPE_VT3W4096_V2:
+        case GGML_TYPE_VT2W6656_V2:
+        case GGML_TYPE_VT2W19968_V2:
+        case GGML_TYPE_VQ4G128_V2:
             break;
         default:
             return nullptr;
@@ -7904,6 +7929,38 @@ static bool ggml_vk_is_vaachas_v2_type(ggml_type type) {
     default:
         return false;
     }
+}
+
+static bool ggml_vk_vaachas_disabled() {
+    static const bool disabled = getenv("GGML_VK_DISABLE_VAACHAS") != nullptr;
+    return disabled;
+}
+
+static bool ggml_vk_vaachas_dp4a_disabled() {
+    static const bool disabled = getenv("GGML_VK_DISABLE_VAACHAS_DP4A") != nullptr;
+    return disabled;
+}
+
+static bool ggml_vk_vaachas_can_use_mmvq(const vk_device & device, const ggml_tensor * dst) {
+    const ggml_tensor * src0 = dst->src[0];
+    const ggml_tensor * src1 = dst->src[1];
+
+    if (dst->op != GGML_OP_MUL_MAT || !ggml_vk_is_vaachas_v2_type(src0->type) ||
+        ggml_vk_vaachas_disabled() || ggml_vk_vaachas_dp4a_disabled() ||
+        !device->integer_dot_product_supported || device->mmvq_mode == -1 ||
+        !ggml_is_contiguous(src0) || !ggml_is_contiguous(src1)) {
+        return false;
+    }
+
+    const bool b_bf16 = src1->type == GGML_TYPE_BF16;
+    if ((src1->type != GGML_TYPE_F32 && !b_bf16) ||
+        (src1->ne[0] * src1->ne[1]) % (b_bf16 ? 8 : 4) != 0 ||
+        !ggml_vk_src1_prec_allows_q8(dst)) {
+        return false;
+    }
+
+    return dst->ne[1] == 1 ||
+           (dst->ne[1] <= ggml_vk_mul_mat_vec_max_cols(device) && src1->ne[2] == 1 && src1->ne[3] == 1);
 }
 
 static bool ggml_vk_prec_allows_f16acc(ggml_prec prec) {
@@ -8827,6 +8884,10 @@ static bool ggml_vk_should_use_mmvq(const vk_device& device, uint32_t m, uint32_
         return false;
     }
 
+    if (ggml_vk_is_vaachas_v2_type(src0_type)) {
+        return true;
+    }
+
     // On Mali (measured on G720) MMVQ is slower than the dequant shader, also for n > 1.
     if (device->vendor_id == VK_VENDOR_ID_ARM) {
         return false;
@@ -8931,7 +8992,8 @@ vk_pipeline ggml_vk_mat_vec_pipeline(ggml_backend_vk_context * ctx, const ggml_t
     };
     const bool b_bf16 = b->type == GGML_TYPE_BF16;
     vk_pipeline pipeline;
-    if (ctx->device->integer_dot_signed && (b->type == GGML_TYPE_F32 || b_bf16) && ggml_is_contiguous(b) &&
+    const bool integer_dot_ok = ggml_vk_is_vaachas_v2_type(a->type) ? ctx->device->integer_dot_product_supported : ctx->device->integer_dot_signed;
+    if (integer_dot_ok && (b->type == GGML_TYPE_F32 || b_bf16) && ggml_is_contiguous(b) &&
         (b->ne[1] * b->ne[0]) % (b_bf16 ? 8 : 4) == 0 && (swap_inputs || ggml_vk_src1_prec_allows_q8(dst)) &&
         ggml_vk_should_use_mmvq(ctx->device, a->ne[1], b->ne[indexed ? 2 : 1], b->ne[0], a->type)) {
         pipeline = get_pipeline(GGML_TYPE_Q8_1);
@@ -9776,17 +9838,12 @@ static uint32_t ggml_vk_fp8_max_m_rows(const vk_device & device, const ggml_tens
     return m_max - m_max % m_align;
 }
 
-static bool ggml_vk_vaachas_disabled() {
-    static const bool disabled = getenv("GGML_VK_DISABLE_VAACHAS") != nullptr;
-    return disabled;
-}
-
 static bool ggml_vk_use_mul_mat_vec(const vk_device & device, const ggml_tensor * dst, bool allow_native_fp8) {
     const ggml_tensor * src0 = dst->src[0];
     const ggml_tensor * src1 = dst->src[1];
 
     if (ggml_vk_is_vaachas_v2_type(src0->type)) {
-        return false;
+        return ggml_vk_vaachas_can_use_mmvq(device, dst);
     }
 
     // Multiple columns require a single batch.
@@ -20331,7 +20388,8 @@ static bool ggml_backend_vk_device_supports_op(ggml_backend_dev_t dev, const ggm
                 }
                 if (ggml_vk_is_vaachas_v2_type(src0_type)) {
                     const bool dequant_fits = (uint64_t) ggml_nelements(op->src[0])*sizeof(ggml_fp16_t) <= device->properties.limits.maxStorageBufferRange;
-                    if (ggml_vk_vaachas_disabled() || op->op != GGML_OP_MUL_MAT || !ggml_is_contiguous(op->src[0]) || !dequant_fits) {
+                    const bool direct_mmvq = ggml_vk_vaachas_can_use_mmvq(device, op);
+                    if (ggml_vk_vaachas_disabled() || op->op != GGML_OP_MUL_MAT || !ggml_is_contiguous(op->src[0]) || (!direct_mmvq && !dequant_fits)) {
                         return false;
                     }
                 }

@@ -872,6 +872,7 @@ struct vk_device_struct {
     bool shader_64b_indexing;
 
     bool integer_dot_product;
+    bool integer_dot_product_supported {};
     // Which 4x8 bit packed integer dot products are accelerated
     bool integer_dot_signed {};
     bool integer_dot_mixed {};
