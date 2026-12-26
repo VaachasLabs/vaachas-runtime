@@ -62,13 +62,15 @@ def main():
             repo_id=REPO, repo_type="model",
             commit_message=f"CI-built {f} (publish-release workflow)")
 
-    # 2. verify LFS hashes server-side
+    # 2. verify LFS hashes server-side via the root tree listing
+    # (per-file tree paths 404 on this API; the root listing carries every file)
+    req = urllib.request.Request(
+        f"https://huggingface.co/api/models/{REPO}/tree/main",
+        headers={"Authorization": f"Bearer {token}"})
+    tree = json.loads(urllib.request.urlopen(req, timeout=60).read())
+    remote_hashes = {e.get("path"): (e.get("lfs") or {}).get("oid") for e in tree}
     for f in TARBALLS:
-        req = urllib.request.Request(
-            f"https://huggingface.co/api/models/{REPO}/tree/main/{f}",
-            headers={"Authorization": f"Bearer {token}"})
-        d = json.loads(urllib.request.urlopen(req, timeout=60).read())
-        remote = d[0].get("lfs", {}).get("oid") if d else None
+        remote = remote_hashes.get(f)
         if remote != hashes[f]:
             print(f"LFS MISMATCH for {f}: remote {remote} != local {hashes[f]}")
             sys.exit(1)
