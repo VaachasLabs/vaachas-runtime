@@ -1356,6 +1356,7 @@ static void launch_vaachas_mul_mat_v2_dfimma(
         const uint8_t * x, const uint8_t * yq8, float * dst, const int rows, const int ntokens, const int q8_stride,
         const int64_t stride_row_x, const int64_t stride_token_dst, cudaStream_t stream) {
     vaachas_v2_abort_nvidia_mma("vaachas_mul_mat_v2_dfimma");
+#if !defined(GGML_USE_HIP)
     constexpr int BM = 32;
     const int row_blocks = (rows + BM - 1)/BM;
     constexpr int nsb = NGROUPS/4;
@@ -1373,6 +1374,7 @@ static void launch_vaachas_mul_mat_v2_dfimma(
     const dim3 block_dims(32, BM/16, 1);
     vaachas_mul_mat_v2_dfimma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, 8><<<block_nums, block_dims, 0, stream>>>(
         x, yq8, dst, rows, ntokens, q8_stride, stride_row_x, stride_token_dst);
+#endif
 }
 
 
@@ -2447,6 +2449,7 @@ static void launch_vq4g128_v2_sbmma(
         const uint8_t * x, const uint8_t * yq8, float * dst, const int rows, const int width, const int ntokens, const int q8_stride,
         const int64_t stride_row_x, const int64_t stride_token_dst, cudaStream_t stream) {
     vaachas_v2_abort_nvidia_mma("vq4g128_v2_sbmma");
+#if !defined(GGML_USE_HIP)
     static const int variant = getenv("GGML_VAACHAS_V2_Q4MMAVAR") == nullptr ? 0 : atoi(getenv("GGML_VAACHAS_V2_Q4MMAVAR"));
     if (variant == 1) {
         launch_vq4g128_v2_sbmma_impl<64, 128>(x, yq8, dst, rows, width, ntokens, q8_stride, stride_row_x, stride_token_dst, stream);
@@ -2457,6 +2460,7 @@ static void launch_vq4g128_v2_sbmma(
     } else {
         launch_vq4g128_v2_sbmma_impl<64, 256>(x, yq8, dst, rows, width, ntokens, q8_stride, stride_row_x, stride_token_dst, stream);
     }
+#endif
 }
 
 static __global__ void __launch_bounds__(128, 2) vq4g128_v2_rowpair_kernel(
@@ -4132,6 +4136,7 @@ static void launch_vaachas_mul_mat_v2_sbimma(
         const uint8_t * x, const uint8_t * yq8, float * dst, const int rows, const int ntokens, const int q8_stride,
         const int64_t stride_row_x, const int64_t stride_token_dst, cudaStream_t stream) {
     vaachas_v2_abort_nvidia_mma("vaachas_mul_mat_v2_sbimma");
+#if !defined(GGML_USE_HIP)
     constexpr int KW = GROUP/4;
     constexpr int KWP = KW + 4;
     constexpr int SUBS = GROUP/32;
@@ -4160,10 +4165,10 @@ static void launch_vaachas_mul_mat_v2_sbimma(
         (size_t) (ACT_UNITS*2*4 + 8*16*MAX_BN + 4*BM*NPLANES)*sizeof(float);
     static bool shared_configured = false;
     if (!shared_configured) {
-        GGML_UNUSED(cudaFuncSetAttribute((const void *) vaachas_mul_mat_v2_sbimma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, 8>,
-            cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_max));
-        GGML_UNUSED(cudaFuncSetAttribute((const void *) vaachas_mul_mat_v2_sbimma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, 16>,
-            cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_max));
+        cudaFuncSetAttribute((const void *) vaachas_mul_mat_v2_sbimma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, 8>,
+            cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_max);
+        cudaFuncSetAttribute((const void *) vaachas_mul_mat_v2_sbimma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, 16>,
+            cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem_max);
         shared_configured = true;
     }
     if (ntokens <= 8) {
@@ -4173,6 +4178,7 @@ static void launch_vaachas_mul_mat_v2_sbimma(
         vaachas_mul_mat_v2_sbimma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, 16><<<block_nums, block_dims, smem, stream>>>(
             x, yq8, dst, rows, ntokens, q8_stride, stride_row_x, stride_token_dst);
     }
+#endif
 }
 
 template<int GROUP, int NPLANES, int NGROUPS, int QB, int QHB, int COEFF_BYTES, int BM>
@@ -4180,6 +4186,7 @@ static void launch_vaachas_mul_mat_v2_imma(
         const uint8_t * x, const uint8_t * yq8, float * dst, const int rows, const int ntokens, const int q8_stride,
         const int64_t stride_row_x, const int64_t stride_token_dst, cudaStream_t stream) {
     vaachas_v2_abort_nvidia_mma("vaachas_mul_mat_v2_imma");
+#if !defined(GGML_USE_HIP)
     if constexpr (BM != 32) {
         static const bool use_bm32 = getenv("GGML_VAACHAS_V2_IMMA_BM32") != nullptr && atoi(getenv("GGML_VAACHAS_V2_IMMA_BM32")) != 0;
         if (use_bm32) {
@@ -4219,10 +4226,10 @@ static void launch_vaachas_mul_mat_v2_imma(
     const size_t smem = (size_t) SH_A_WORDS*sizeof(int) + (size_t) (BM*NPLANES)*sizeof(float);
     static bool shared_configured = false;
     if (!shared_configured) {
-        GGML_UNUSED(cudaFuncSetAttribute((const void *) vaachas_mul_mat_v2_imma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, BM, 8>,
-            cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem));
-        GGML_UNUSED(cudaFuncSetAttribute((const void *) vaachas_mul_mat_v2_imma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, BM, 16>,
-            cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem));
+        cudaFuncSetAttribute((const void *) vaachas_mul_mat_v2_imma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, BM, 8>,
+            cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem);
+        cudaFuncSetAttribute((const void *) vaachas_mul_mat_v2_imma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, BM, 16>,
+            cudaFuncAttributeMaxDynamicSharedMemorySize, (int) smem);
         shared_configured = true;
     }
     static const int experiment_base = getenv("GGML_VAACHAS_V2_IMMA_EXPERIMENT") == nullptr ? 0 : atoi(getenv("GGML_VAACHAS_V2_IMMA_EXPERIMENT"));
@@ -4235,6 +4242,7 @@ static void launch_vaachas_mul_mat_v2_imma(
         vaachas_mul_mat_v2_imma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES, BM, 16><<<block_nums, block_dims, smem, stream>>>(
             x, yq8, dst, rows, ntokens, q8_stride, stride_row_x, stride_token_dst, experiment);
     }
+#endif
 }
 
 template<int GROUP, int NPLANES, int NGROUPS, int QB, int QHB, int COEFF_BYTES>
@@ -4847,6 +4855,7 @@ static void launch_vaachas_mul_mat_v2_mma(
         const uint8_t * x, const float * y, float * dst, const int rows, const int ntokens,
         const int64_t stride_row_x, const int64_t stride_token_y, const int64_t stride_token_dst, cudaStream_t stream) {
     vaachas_v2_abort_nvidia_mma("vaachas_mul_mat_v2_mma");
+#if !defined(GGML_USE_HIP)
     constexpr int BM = 128;
     constexpr int BN = 16;
     const dim3 block_dims(256, 1, 1);
@@ -4866,6 +4875,7 @@ static void launch_vaachas_mul_mat_v2_mma(
     const size_t smem = (size_t) (BM*GROUP + GROUP*BN)*sizeof(half);
     vaachas_mul_mat_v2_mma_kernel<GROUP, NPLANES, NGROUPS, QB, QHB, COEFF_BYTES><<<block_nums, block_dims, smem, stream>>>(
         x, y, dst, rows, ntokens, stride_row_x, stride_token_y, stride_token_dst);
+#endif
 }
 
 template<int GROUP, int NPLANES, int NGROUPS, int QB, int QHB, int COEFF_BYTES>
