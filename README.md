@@ -22,7 +22,7 @@ Upstream base: ggml-org/llama.cpp commit `5c9cd370bbf6c9fa4aaf4a73fd28c89df47d60
 CUDA (Linux x86-64, NVIDIA sm_80+):
 
 ```sh
-cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="80;86;89" -DCMAKE_BUILD_TYPE=Release
+cmake -B build -DGGML_CUDA=ON -DBUILD_SHARED_LIBS=OFF -DCMAKE_CUDA_ARCHITECTURES="80;86;89;90" -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j --target llama-server
 ```
 
@@ -41,6 +41,26 @@ cmake --build build -j --target llama-server
 
 Prebuilt binaries for the current release are distributed through the model
 repositories; building from source is only needed for porting or development.
+
+## Reproducible builds and provenance
+
+All release binaries are built by public CI on GitHub Actions from this
+repository — never on a private machine. The workflow
+(`.github/workflows/release-build.yml`) compiles the CUDA package
+(sm_80/86/89/90, Ubuntu 22.04 / CUDA 12.4 container) and the multi-backend CPU
+package (Ubuntu 22.04 container, so artifacts run on Ubuntu 22.04 and newer),
+packages the release tarballs, and publishes them as build artifacts with
+[sigstore build-provenance attestations](https://docs.github.com/en/actions/security-for-github-actions/using-artifact-attestations)
+— cryptographic proof that a given binary was produced by the public workflow
+from this source tree. You can verify an artifact's attestation with the
+GitHub CLI:
+
+```sh
+gh attestation verify vaachas-cuda-runtime.tar.gz --repo VaachasLabs/vaachas-runtime
+```
+
+The packaging scripts live in `packaging/` and run identically locally, so a
+self-built binary follows exactly the same path as the distributed one.
 
 ## Contributing
 
