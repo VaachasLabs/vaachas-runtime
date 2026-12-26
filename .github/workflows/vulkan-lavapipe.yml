@@ -23,7 +23,8 @@ jobs:
       - name: Install build and Vulkan runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake build-essential gcc-12 g++-12 ca-certificates git libvulkan1 mesa-vulkan-drivers vulkan-tools
+          sudo apt-get install -y --no-install-recommends cmake build-essential gcc-12 g++-12 ca-certificates git python3 libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools
+          test -e /usr/lib/x86_64-linux-gnu/libvulkan.so
           echo "CC=gcc-12" >> "$GITHUB_ENV"
           echo "CXX=g++-12" >> "$GITHUB_ENV"
 
@@ -44,14 +45,18 @@ jobs:
             -DVulkan_LIBRARY=/usr/lib/x86_64-linux-gnu/libvulkan.so
 
       - name: Build backend operator harness
-        run: cmake --build build-ci -j2 --target test-backend-ops
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p vk-ci-logs
+          uname -a | tee vk-ci-logs/environment.txt
+          gcc-12 --version | head -1 | tee -a vk-ci-logs/environment.txt
+          cmake --version | head -1 | tee -a vk-ci-logs/environment.txt
+          cmake --build build-ci -j2 --target test-backend-ops 2>&1 | tee vk-ci-logs/build.log
 
       - name: Capture Vulkan device inventory
         run: |
           mkdir -p vk-ci-logs
-          uname -a | tee vk-ci-logs/environment.txt
-          gcc --version | head -1 | tee -a vk-ci-logs/environment.txt
-          cmake --version | head -1 | tee -a vk-ci-logs/environment.txt
           vulkaninfo --summary 2>&1 | tee vk-ci-logs/vulkaninfo-summary.txt
 
       - name: Run v2 Vulkan operator oracle
@@ -83,10 +88,9 @@ jobs:
           }
 
           for t in vt3w6656v2 vt3w4096v2 vt2w6656v2 vt2w19968v2 vq4g128v2; do
-            run_type "$t" &
+            run_type "$t"
           done
-          run_case "mulmat-hadamard-k4096" -o MUL_MAT_HADAMARD -p "k=4096" &
-          wait
+          run_case "mulmat-hadamard-k4096" -o MUL_MAT_HADAMARD -p "k=4096"
 
           failed=0
           for rcfile in vk-ci-logs/*.rc; do
