@@ -1,0 +1,55 @@
+name: cpu-oracle
+
+on:
+  push:
+    branches:
+      - cross-arch
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: cpu-oracle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpu-oracle:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake build-essential gcc-12 g++-12 ca-certificates
+          echo "CC=gcc-12" >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+
+      - name: Configure CPU oracle build
+        run: |
+          cmake -S . -B build-ci \
+            -DGGML_NATIVE=OFF \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_CPU_ALL_VARIANTS=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_TESTS=ON
+
+      - name: Build backend oracle binaries
+        run: |
+          cmake --build build-ci -j2 --target test-backend-ops
+          cmake --build build-ci -j2 --target test-vaachas-codec
+
+      - name: Run codec oracle
+        run: ./build-ci/bin/test-vaachas-codec
+
+      - name: Run v2 backend operator oracle
+        run: |
+          ./build-ci/bin/test-backend-ops -b CPU -j 2 -o MUL_MAT -p 'type_a=(vt|vq4)'
+          ./build-ci/bin/test-backend-ops -b CPU -j 2 -o CPY -p 'type_src=(vt|vq4)'
+          ./build-ci/bin/test-backend-ops -b CPU -j 2 -o GET_ROWS -p 'type=(vt|vq4)'
+
+      - name: Run broad CPU smoke
+        run: ./build-ci/bin/test-backend-ops -b CPU -j 2 -o MUL_MAT,GET_ROWS,CPY
+
+      - name: Check backend operator grouping
+        run: ./build-ci/bin/test-backend-ops --check-groups
