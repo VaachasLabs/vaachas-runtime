@@ -31,20 +31,36 @@ tar czf dist-out/vaachas-cuda-runtime.tar.gz -C dist-out/pkg vaachas-cuda-runtim
 echo "== cuda runtime tarball:"
 ls -la dist-out/vaachas-cuda-runtime.tar.gz
 
-# self-contained leaderboard/integration build: bin/ layout, all CUDA userspace libs bundled
+# self-contained leaderboard/integration build: bin/ layout, all CUDA userspace libs bundled.
+# direct NEEDED deps of the static binary: libcudart.so.12 libcublas.so.12 libcublasLt.so.12
+# libnccl.so.2 (+ libcuda.so.1 which is the driver and must NOT be bundled). libnvJitLink.so.12
+# is dlopened by cublasLt at runtime on Hopper+; bundled as insurance. libgomp/ssl/crypto as above.
 echo "== packaging self-contained llama-build"
-python3 -m pip install --quiet --no-cache-dir --target /tmp/nvlibs \
-    nvidia-cuda-runtime-cu12==12.4.127 nvidia-cublas-cu12==12.4.5.8 nvidia-nccl-cu12==2.21.5
+python3 -m pip install --quiet --no-cache-dir --target /tmp/nvlibs     nvidia-cuda-runtime-cu12==12.4.127 nvidia-cublas-cu12==12.4.5.8     nvidia-nccl-cu12==2.21.5 nvidia-nvjitlink-cu12==12.4.127
+
+copy_one() {
+    # copy exactly one library glob, failing loudly if absent
+    local srcglob="$1" dest="$2"
+    local match
+    match=$(ls $srcglob 2>/dev/null | head -1)
+    [ -n "$match" ] || { echo "REQUIRED LIB MISSING: $srcglob"; exit 1; }
+    cp "$match" "$dest/"
+    echo "  bundled: $(basename "$match")"
+}
+
 mkdir -p dist-out/pkg2/bin
 cp "$BIN" dist-out/pkg2/bin/llama-server
 cp "$SYSLIB/libssl.so.3" "$SYSLIB/libcrypto.so.3" "$SYSLIB/libgomp.so.1" dist-out/pkg2/bin/
-cp /tmp/nvlibs/nvidia/cuda_runtime/lib/libcudart.so.12* dist-out/pkg2/bin/ 2>/dev/null || cp /tmp/nvlibs/nvidia/cuda_runtime/lib64/libcudart.so.12* dist-out/pkg2/bin/
-cp /tmp/nvlibs/nvidia/cublas/lib/libcublas.so.12* /tmp/nvlibs/nvidia/cublas/lib/libcublasLt.so.12* /tmp/nvlibs/nvidia/cublas/lib/libnvJitLink.so.12* dist-out/pkg2/bin/ 2>/dev/null
-cp /tmp/nvlibs/nvidia/nccl/lib/libnccl.so.2* dist-out/pkg2/bin/
+copy_one "/tmp/nvlibs/nvidia/cuda_runtime/lib/libcudart.so.12*" dist-out/pkg2/bin
+copy_one "/tmp/nvlibs/nvidia/cublas/lib/libcublas.so.12*" dist-out/pkg2/bin
+copy_one "/tmp/nvlibs/nvidia/cublas/lib/libcublasLt.so.12*" dist-out/pkg2/bin
+copy_one "/tmp/nvlibs/nvidia/nvjitlink/lib/libnvJitLink.so.12*" dist-out/pkg2/bin
+copy_one "/tmp/nvlibs/nvidia/nccl/lib/libnccl.so.2*" dist-out/pkg2/bin
 chmod +x dist-out/pkg2/bin/llama-server
 tar czf dist-out/vaachas-llama-build.tgz -C dist-out/pkg2 bin
 ls -la dist-out/vaachas-llama-build.tgz
 
-echo "== dependency audit (should resolve only system/driver libs as external):"
-LD_LIBRARY_PATH=dist-out/pkg2/bin ldd dist-out/pkg2/bin/llama-server 2>&1 | grep "not found" | head -10; echo "audit done (no output above = all deps resolve)"
+echo "== dependency audit (unresolved lines below, if any):"
+LD_LIBRARY_PATH=dist-out/pkg2/bin ldd dist-out/pkg2/bin/llama-server 2>&1 | grep "not found" | head -10 || true
+echo "audit done"
 echo "BUILD-CUDA-ARTIFACTS-OK"
