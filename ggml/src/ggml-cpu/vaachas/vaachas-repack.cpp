@@ -1342,11 +1342,15 @@ struct vaachas_v2_repack_cpu_list {
     }
 };
 
-static const vaachas_v2_repack_cpu_list vaachas_v2_repack_cpus_startup;
+static const vaachas_v2_repack_cpu_list & vaachas_v2_repack_cpus_startup() {
+    static const vaachas_v2_repack_cpu_list instance;
+    return instance;
+}
 
 static int vaachas_v2_repack_allowed_cpus(int * cpus, int max_cpus) {
-    const int ncpus = std::min(vaachas_v2_repack_cpus_startup.ncpus, max_cpus);
-    std::copy(vaachas_v2_repack_cpus_startup.cpus, vaachas_v2_repack_cpus_startup.cpus + ncpus, cpus);
+    const vaachas_v2_repack_cpu_list & startup = vaachas_v2_repack_cpus_startup();
+    const int ncpus = std::min(startup.ncpus, max_cpus);
+    std::copy(startup.cpus, startup.cpus + ncpus, cpus);
     return ncpus;
 }
 
