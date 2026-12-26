@@ -107,6 +107,12 @@ jobs:
 
           exit "$failed"
 
+      - name: Probe direct DP4A fallback
+        run: |
+          set -euo pipefail
+          GGML_VK_VISIBLE_DEVICES=0 GGML_VK_DISABLE_VAACHAS_DP4A=1 ./build-ci/bin/test-backend-ops test -b Vulkan0 -o MUL_MAT -p 'type_a=vt3w6656v2' > vk-ci-logs/mulmat-vt3w6656v2-dp4a-kill.log 2>&1
+          grep -q '12/12 tests passed' vk-ci-logs/mulmat-vt3w6656v2-dp4a-kill.log
+
       - name: Probe v2 kill switch
         run: |
           set -euo pipefail
