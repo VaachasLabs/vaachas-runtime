@@ -679,6 +679,35 @@ vec2 get_dm(uint ib, uint a_offset) {
 }
 #endif
 
+#if defined(DATA_A_VT3W6656V2) || defined(DATA_A_VT3W4096V2) || defined(DATA_A_VT2W6656V2) || defined(DATA_A_VT2W19968V2) || defined(DATA_A_VQ4G128V2)
+
+#include "vaachas_v2.glsl"
+
+FLOAT_TYPE dequantize1(const uint ib, const uint iqs, const uint a_offset)
+{
+    return FLOAT_TYPE(vaachas_v2_val(ib + a_offset, iqs));
+}
+
+vec2 dequantize(const uint ib, const uint iqs, const uint a_offset)
+{
+    return vec2(FLOAT_TYPE(vaachas_v2_val(ib + a_offset, iqs)),
+                FLOAT_TYPE(vaachas_v2_val(ib + a_offset, iqs + 1)));
+}
+
+vec4 dequantize4(const uint ib, const uint iqs, const uint a_offset)
+{
+    return vec4(FLOAT_TYPE(vaachas_v2_val(ib + a_offset, iqs)),
+                FLOAT_TYPE(vaachas_v2_val(ib + a_offset, iqs + 1)),
+                FLOAT_TYPE(vaachas_v2_val(ib + a_offset, iqs + 2)),
+                FLOAT_TYPE(vaachas_v2_val(ib + a_offset, iqs + 3)));
+}
+
+vec2 get_dm(const uint ib, const uint a_offset)
+{
+    return vec2(1, 0);
+}
+#endif
+
 #if defined(DATA_A_Q3_K)
 vec2 dequantize(uint ib, uint iqs, uint a_offset) {
     iqs /= 2;

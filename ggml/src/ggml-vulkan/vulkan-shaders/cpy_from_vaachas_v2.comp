@@ -1,0 +1,20 @@
+#version 450
+
+#include "types.glsl"
+#include "generic_unary_head.glsl"
+
+layout(local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+#include "vaachas_v2.glsl"
+
+void main() {
+    const uint idx = get_idx();
+    if (idx >= p.ne) {
+        return;
+    }
+
+    const uint i00 = idx % p.ne00;
+    const uint e = i00 % QUANT_K;
+    const uint ib = get_aoffset() + src0_idx_quant(idx, QUANT_K);
+    data_d[get_doffset() + dst_idx(idx)] = D_TYPE(vaachas_v2_val(ib, e));
+}

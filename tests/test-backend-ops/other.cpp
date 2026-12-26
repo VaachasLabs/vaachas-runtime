@@ -4111,7 +4111,19 @@ void add_eval_cases_other(std::vector<std::unique_ptr<test_case>> & test_cases) 
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_Q8_0, 96, 70, 50, 1, 1, true));
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_Q4_K, 512, 70, 50, 2, 1, false));
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_IQ2_XXS, 256, 70, 50, 1, 1, false));
-    test_cases.emplace_back(new test_get_rows(GGML_TYPE_VQ4G128_V2, 6656, 70, 50, 1, 1, false));
+    const struct {
+        ggml_type type;
+        int64_t   width;
+    } vaachas_v2_get_rows_types[] = {
+        { GGML_TYPE_VT3W6656_V2,   6656 },
+        { GGML_TYPE_VT3W4096_V2,   4096 },
+        { GGML_TYPE_VT2W6656_V2,   6656 },
+        { GGML_TYPE_VT2W19968_V2, 19968 },
+        { GGML_TYPE_VQ4G128_V2,    6656 },
+    };
+    for (const auto & type_spec : vaachas_v2_get_rows_types) {
+        test_cases.emplace_back(new test_get_rows(type_spec.type, type_spec.width, 70, 50, 1, 1, false));
+    }
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_VQ4G128_V2, 6656, 70, 50, 2, 1, false));
     test_cases.emplace_back(new test_get_rows_after_mul_mat(GGML_TYPE_VQ4G128_V2, 6656, 16, 4));
     test_cases.emplace_back(new test_get_rows(GGML_TYPE_F32, 256, 8, 2, 1, 1, false, true, 3));

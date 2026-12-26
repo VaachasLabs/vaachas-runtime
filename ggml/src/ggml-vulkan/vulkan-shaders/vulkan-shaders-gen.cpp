@@ -637,6 +637,22 @@ void process_shaders() {
         string_to_spv("get_rows_" + tname + "_f32", shader, merge_maps(merge_maps(base_dict, {{"TEMP_TYPE", "FLOAT_TYPE"}, {data_a_key, "1"}, {"B_TYPE", "int"}, {"D_TYPE", "float"}}), vec4_f32_dst));
     }
 
+    const std::array<std::string, 5> vaachas_v2_type_names = {
+        "vt3w6656v2",
+        "vt3w4096v2",
+        "vt2w6656v2",
+        "vt2w19968v2",
+        "vq4g128v2",
+    };
+    for (const auto& tname : vaachas_v2_type_names) {
+        const std::string data_a_key = "DATA_A_" + to_uppercase(tname);
+        const std::map<std::string, std::string> type_dict = merge_maps(base_dict, {{data_a_key, "1"}});
+        string_to_spv("dequant_" + tname, "dequant_vaachas_v2.comp", merge_maps(type_dict, {{"D_TYPE", "float16_t"}}));
+        string_to_spv("get_rows_" + tname, "get_rows_quant.comp", merge_maps(type_dict, {{"TEMP_TYPE", "FLOAT_TYPE"}, {"B_TYPE", "int"}, {"D_TYPE", "float16_t"}}));
+        string_to_spv("get_rows_" + tname + "_f32", "get_rows_quant.comp", merge_maps(type_dict, {{"TEMP_TYPE", "FLOAT_TYPE"}, {"B_TYPE", "int"}, {"D_TYPE", "float"}}));
+        string_to_spv("cpy_" + tname + "_f32", "cpy_from_vaachas_v2.comp", merge_maps(type_dict, {{"D_TYPE", "float"}}));
+    }
+
     string_to_spv("get_rows_i32", "get_rows.comp", {{"TEMP_TYPE", "uint"}, {"A_TYPE", "uint"}, {"B_TYPE", "int"}, {"D_TYPE", "uint"}});
 
     string_to_spv("mul_mat_vec_p021_f16_f32_subgroup_add", "mul_mat_vec_p021.comp", {{"A_TYPE", "float16_t"}, {"A_TYPEV4", "f16vec4"}, {"B_TYPE", "float"}, {"B_TYPEV4", "vec4"}, {"D_TYPE", "float"}, {"USE_SUBGROUP_ADD", "1"}});

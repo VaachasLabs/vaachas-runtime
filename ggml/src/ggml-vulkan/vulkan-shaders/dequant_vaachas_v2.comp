@@ -1,0 +1,22 @@
+#version 450
+
+#include "dequant_head.glsl"
+
+layout (local_size_x = 256, local_size_y = 1, local_size_z = 1) in;
+
+layout (binding = 0) readonly buffer A {A_TYPE data_a[];};
+layout (binding = 1) writeonly buffer B {D_TYPE data_b[];};
+
+#include "vaachas_v2.glsl"
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x*4;
+    if (i >= p.nel) {
+        return;
+    }
+
+    const uint ib = i/QUANT_K;
+    [[unroll]] for (uint j = 0; j < 4 && i + j < p.nel; ++j) {
+        data_b[i+j] = D_TYPE(vaachas_v2_val(ib, (i+j) % QUANT_K));
+    }
+}
