@@ -1,0 +1,113 @@
+name: hip-compile
+
+on:
+  push:
+    branches:
+      - cross-arch
+      - main
+    paths:
+      - '.github/workflows/hip-compile.yml'
+      - 'ggml/src/ggml-cuda/**'
+      - 'ggml/src/ggml-hip/**'
+  pull_request:
+    paths:
+      - '.github/workflows/hip-compile.yml'
+      - 'ggml/src/ggml-cuda/**'
+      - 'ggml/src/ggml-hip/**'
+  workflow_dispatch:
+
+concurrency:
+  group: hip-compile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ggml-hip:
+    name: ggml-hip ${{ matrix.target }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    container:
+      image: rocm/dev-ubuntu-22.04:7.2.4@sha256:a50a8547101ac9e7c35848ff609a56335214b789b468c9eb05dcd006a4a38c25
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - gfx1030
+          - gfx1100
+          - gfx1101
+          - gfx1102
+          - gfx1151
+          - gfx1200
+          - gfx1201
+          - gfx90a
+          - gfx942
+    env:
+      DEBIAN_FRONTEND: noninteractive
+      ROCM_PATH: /opt/rocm
+      HIP_PATH: /opt/rocm
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools and BLAS link payloads
+        run: |
+          set -euxo pipefail
+          apt-get update
+          apt-get install -y --no-install-recommends cmake build-essential git ca-certificates python3 libssl-dev
+          mkdir -p /tmp/rocm-debs /tmp/rocm-overlay
+          cd /tmp/rocm-debs
+          apt-get download hipblas hipblas-dev hipblas-common-dev rocblas rocblas-dev
+          for deb in ./*.deb; do
+            dpkg -x "$deb" /tmp/rocm-overlay
+          done
+          rocm_real=$(readlink -f /opt/rocm)
+          cp -a /tmp/rocm-overlay/opt/rocm-*/. "$rocm_real/"
+          rm -rf /tmp/rocm-debs /tmp/rocm-overlay /var/lib/apt/lists/*
+
+      - name: Record toolchain evidence
+        run: |
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "target=${{ matrix.target }}"
+            echo "runner=${RUNNER_OS}/${RUNNER_ARCH}"
+            uname -a
+            cat /etc/os-release
+            /opt/rocm/bin/hipconfig --full || true
+            /opt/rocm/lib/llvm/bin/clang++ --version
+            cmake --version
+          } > hip-environment-${{ matrix.target }}.txt 2>&1
+          cat hip-environment-${{ matrix.target }}.txt
+
+      - name: Configure ggml-hip
+        run: |
+          cmake -S . -B build-hip \
+            -DGGML_HIP=ON \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_CCACHE=OFF \
+            -DGGML_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_HIP_COMPILER=/opt/rocm/lib/llvm/bin/clang++ \
+            -DCMAKE_PREFIX_PATH=/opt/rocm \
+            -DGPU_TARGETS=${{ matrix.target }} \
+            2>&1 | tee hip-configure-${{ matrix.target }}.log
+
+      - name: Build ggml-hip
+        run: cmake --build build-hip --target ggml-hip --parallel 2 2>&1 | tee hip-build-${{ matrix.target }}.log
+
+      - name: Enforce zero compiler diagnostics
+        run: |
+          if grep -E 'error:|warning:' hip-build-${{ matrix.target }}.log; then
+            echo 'compiler diagnostics found in HIP build log'
+            exit 1
+          fi
+
+      - name: Upload compile evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hip-compile-${{ matrix.target }}
+          path: |
+            hip-environment-${{ matrix.target }}.txt
+            hip-configure-${{ matrix.target }}.log
+            hip-build-${{ matrix.target }}.log
+          if-no-files-found: ignore
+          retention-days: 30
