@@ -54,7 +54,7 @@ jobs:
         run: |
           set -euxo pipefail
           apt-get update
-          apt-get install -y --no-install-recommends cmake build-essential git ca-certificates python3 libssl-dev
+          apt-get install -y --no-install-recommends cmake build-essential git ca-certificates python3 libssl-dev hipcc
           mkdir -p /tmp/rocm-debs /tmp/rocm-overlay
           cd /tmp/rocm-debs
           apt-get download hipblas hipblas-dev hipblas-common-dev rocblas rocblas-dev
@@ -83,6 +83,7 @@ jobs:
         run: |
           cmake -S . -B build-hip \
             -DGGML_HIP=ON \
+            -DGGML_CPU=OFF \
             -DGGML_BACKEND_DL=ON \
             -DGGML_CCACHE=OFF \
             -DGGML_BUILD_TESTS=OFF \
