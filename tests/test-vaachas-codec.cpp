@@ -85,7 +85,7 @@ std::vector<uint8_t> make_vt_row(const vt_spec & spec, int variant) {
     std::vector<uint8_t> row(spec.row_bytes, 0);
 
     static const float cmin[3]  = { -0.5f,    0.25f,     -0.125f };
-    static const float cstep[3] = { 1.0f/64,  1.0f/128,  1.0f/32  };
+    static const float cstep[3] = { 1.0f/64,  1.0f/128,  -1.0f/32 };
 
     for (int p = 0; p < spec.nplanes; ++p) {
         store_f32le(row.data() + p*4, cmin[p]);

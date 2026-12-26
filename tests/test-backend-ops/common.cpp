@@ -116,7 +116,7 @@ static void test_vaachas_store_f32le(uint8_t * p, float value) {
 
 static void test_vaachas_init_vt_row(uint8_t * row, const test_vaachas_v2_spec & spec, size_t row_index) {
     static const float cmin[3]  = { -0.5f,    0.25f,     -0.125f };
-    static const float cstep[3] = { 1.0f/64,  1.0f/128,  1.0f/32  };
+    static const float cstep[3] = { 1.0f/64,  1.0f/128,  -1.0f/32 };
 
     for (int p = 0; p < spec.nplanes; ++p) {
         test_vaachas_store_f32le(row + p*4, cmin[p]);

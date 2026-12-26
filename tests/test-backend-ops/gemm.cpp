@@ -1030,7 +1030,7 @@ void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
         { GGML_TYPE_VT2W19968_V2, 19968 },
         { GGML_TYPE_VQ4G128_V2,    6656 },
     };
-    const std::array<int64_t, 11> vaachas_v2_tokens = { 1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 64 };
+    const std::array<int64_t, 12> vaachas_v2_tokens = { 1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 64, 512 };
     const std::array<int64_t, 3>  vaachas_v2_rows   = { 1, 3, 17 };
     for (const auto & type_spec : vaachas_v2_types) {
         for (size_t i = 0; i < vaachas_v2_tokens.size(); ++i) {
