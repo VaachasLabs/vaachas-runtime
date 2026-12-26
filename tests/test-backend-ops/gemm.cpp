@@ -51,6 +51,12 @@ struct test_mul_mat_reorder_then_big_batch : public test_case {
     }
 };
 
+static bool test_vaachas_v2_type(ggml_type type) {
+    return type == GGML_TYPE_VT3W6656_V2 || type == GGML_TYPE_VT3W4096_V2 ||
+        type == GGML_TYPE_VT2W6656_V2 || type == GGML_TYPE_VT2W19968_V2 ||
+        type == GGML_TYPE_VQ4G128_V2;
+}
+
 // GGML_OP_MUL_MAT
 struct test_mul_mat : public test_case {
     // lives in gemm.cpp, its fused cases too
@@ -102,6 +108,31 @@ struct test_mul_mat : public test_case {
 
     int64_t grad_nmax() override {
         return 20000;
+    }
+
+    void initialize_tensors(ggml_context * ctx) override {
+        if (!test_vaachas_v2_type(type_a) || type_b != GGML_TYPE_F32) {
+            test_case::initialize_tensors(ctx);
+            return;
+        }
+        for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
+            if (t->type == GGML_TYPE_F32 && strcmp(t->name, "b") == 0) {
+                std::vector<float> data(ggml_nelements(t));
+                for (size_t i = 0; i < data.size(); ++i) {
+                    const size_t pos = i%32;
+                    int q = (int) ((37*i + 11)%253) - 126;
+                    if (pos == 0) {
+                        q = 127;
+                    } else if (pos == 1) {
+                        q = -127;
+                    }
+                    data[i] = q*(1.0f/127.0f);
+                }
+                ggml_backend_tensor_set(t, data.data(), 0, data.size()*sizeof(float));
+            } else {
+                init_tensor_uniform(t);
+            }
+        }
     }
 
     uint64_t op_flops(ggml_tensor * t) override {
