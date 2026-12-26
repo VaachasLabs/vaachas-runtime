@@ -1,0 +1,77 @@
+name: release-build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  attestations: write
+  id-token: write
+
+jobs:
+  cuda-artifacts:
+    runs-on: ubuntu-latest
+    container:
+      image: nvidia/cuda:12.4.1-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake git python3-pip libssl3 libgomp1 ca-certificates
+          rm -rf /var/lib/apt/lists/*
+      - name: Build and package CUDA artifacts
+        run: bash packaging/build-cuda-release.sh
+      - name: Upload CUDA artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cuda-release
+          path: |
+            dist-out/vaachas-cuda-runtime.tar.gz
+            dist-out/vaachas-llama-build.tgz
+          retention-days: 90
+      - name: Attest CUDA artifacts
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist-out/vaachas-cuda-runtime.tar.gz
+            dist-out/vaachas-llama-build.tgz
+
+  cpu-artifacts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake libssl3 libgomp1
+          sudo rm -rf /var/lib/apt/lists/*
+      - name: Build and package CPU artifacts
+        run: bash packaging/build-cpu-release.sh
+      - name: Upload CPU artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpu-release
+          path: dist-out/vaachas-cpu-runtime.tar.gz
+          retention-days: 90
+      - name: Attest CPU artifacts
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist-out/vaachas-cpu-runtime.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [cuda-artifacts, cpu-artifacts]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: artifacts
+      - name: Attach to GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
