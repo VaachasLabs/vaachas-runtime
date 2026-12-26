@@ -1,0 +1,118 @@
+name: vulkan-lavapipe
+
+on:
+  push:
+    branches:
+      - cross-arch
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: vulkan-lavapipe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vulkan-lavapipe:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build and Vulkan runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake build-essential gcc-12 g++-12 ca-certificates git libvulkan1 mesa-vulkan-drivers vulkan-tools
+          echo "CC=gcc-12" >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+
+      - name: Check out pinned Vulkan headers
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.4.370 https://github.com/KhronosGroup/Vulkan-Headers.git /tmp/vulkan-headers
+          test "$(git -C /tmp/vulkan-headers rev-parse HEAD)" = "ca4ece43971296ea761ab4d80425b2bdc142db71"
+
+      - name: Configure Vulkan build
+        run: |
+          cmake -S . -B build-ci \
+            -DGGML_NATIVE=OFF \
+            -DGGML_VULKAN=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_TESTS=ON \
+            -DVulkan_INCLUDE_DIR=/tmp/vulkan-headers/include \
+            -DVulkan_LIBRARY=/usr/lib/x86_64-linux-gnu/libvulkan.so
+
+      - name: Build backend operator harness
+        run: cmake --build build-ci -j2 --target test-backend-ops
+
+      - name: Capture Vulkan device inventory
+        run: |
+          mkdir -p vk-ci-logs
+          uname -a | tee vk-ci-logs/environment.txt
+          gcc --version | head -1 | tee -a vk-ci-logs/environment.txt
+          cmake --version | head -1 | tee -a vk-ci-logs/environment.txt
+          vulkaninfo --summary 2>&1 | tee vk-ci-logs/vulkaninfo-summary.txt
+
+      - name: Run v2 Vulkan operator oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p vk-ci-logs
+
+          run_case() {
+            local name="$1"
+            shift
+            local rc=0
+            if GGML_VK_VISIBLE_DEVICES=0 ./build-ci/bin/test-backend-ops test -b Vulkan0 "$@" > "vk-ci-logs/${name}.log" 2>&1; then
+              rc=0
+            else
+              rc=$?
+            fi
+            echo "$rc" > "vk-ci-logs/${name}.rc"
+          }
+
+          run_type() {
+            local t="$1"
+            run_case "mulmat-${t}" -o MUL_MAT -p "type_a=${t}"
+            run_case "cpy-${t}" -o CPY -p "type_src=${t}"
+            run_case "getrows-${t}" -o GET_ROWS -p "type=${t}"
+            if [ "$t" = "vq4g128v2" ]; then
+              run_case "getrows-after-mulmat-${t}" -o ADD -p "type=${t}"
+            fi
+          }
+
+          for t in vt3w6656v2 vt3w4096v2 vt2w6656v2 vt2w19968v2 vq4g128v2; do
+            run_type "$t" &
+          done
+          run_case "mulmat-hadamard-k4096" -o MUL_MAT_HADAMARD -p "k=4096" &
+          wait
+
+          failed=0
+          for rcfile in vk-ci-logs/*.rc; do
+            rc="$(cat "$rcfile")"
+            echo "$(basename "$rcfile")=$rc"
+            if [ "$rc" != "0" ]; then
+              failed=1
+            fi
+          done
+
+          for log in vk-ci-logs/mulmat-*.log vk-ci-logs/cpy-*.log vk-ci-logs/getrows-*.log; do
+            echo "$(basename "$log"): $(grep 'tests passed' "$log" | tail -1 | tr -d '\r')"
+          done
+
+          exit "$failed"
+
+      - name: Probe v2 kill switch
+        run: |
+          set -euo pipefail
+          GGML_VK_VISIBLE_DEVICES=0 GGML_VK_DISABLE_VAACHAS=1 ./build-ci/bin/test-backend-ops support -o MUL_MAT -p 'type_a=vt3w6656v2' > vk-ci-logs/killswitch-support.log 2>&1
+          test "$(grep -c 'NOT SUPPORTED' vk-ci-logs/killswitch-support.log)" -eq 12
+
+      - name: Upload Vulkan lavapipe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulkan-lavapipe-evidence
+          path: vk-ci-logs/
+          if-no-files-found: error
