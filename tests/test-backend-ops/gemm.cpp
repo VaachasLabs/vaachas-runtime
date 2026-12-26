@@ -1019,6 +1019,26 @@ void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
     test_cases.emplace_back(new test_mul_mat_hadamard(GGML_TYPE_F32, GGML_TYPE_F16, 8192, 1, 8192));
     test_cases.emplace_back(new test_mul_mat_hadamard(GGML_TYPE_F32, GGML_TYPE_F16, 1024, 7, 1024));  // many rows
 
+    // Vaachas v2 production widths. Cycle output rows through tile-aligned and ragged shapes.
+    const struct {
+        ggml_type type;
+        int64_t   k;
+    } vaachas_v2_types[] = {
+        { GGML_TYPE_VT3W6656_V2,   6656 },
+        { GGML_TYPE_VT3W4096_V2,   4096 },
+        { GGML_TYPE_VT2W6656_V2,   6656 },
+        { GGML_TYPE_VT2W19968_V2, 19968 },
+        { GGML_TYPE_VQ4G128_V2,    6656 },
+    };
+    const std::array<int64_t, 11> vaachas_v2_tokens = { 1, 2, 3, 4, 5, 7, 8, 9, 16, 17, 64 };
+    const std::array<int64_t, 3>  vaachas_v2_rows   = { 1, 3, 17 };
+    for (const auto & type_spec : vaachas_v2_types) {
+        for (size_t i = 0; i < vaachas_v2_tokens.size(); ++i) {
+            test_cases.emplace_back(new test_mul_mat(type_spec.type, GGML_TYPE_F32,
+                vaachas_v2_rows[i%vaachas_v2_rows.size()], vaachas_v2_tokens[i], type_spec.k, {1, 1}, {1, 1}));
+        }
+    }
+
     // src1 precision: few-row paths, aligned tiles, partial tiles (K and output), broadcast batches
     for (ggml_type type_a : {GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_Q8_0}) {
         // Q8_0 requires K to be a multiple of its block size (32)

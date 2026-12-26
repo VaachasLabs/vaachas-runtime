@@ -84,8 +84,111 @@ int test_parallel_workers(int default_workers) {
     return default_workers;
 }
 
+struct test_vaachas_v2_spec {
+    int width;
+    int nplanes;
+    int qb;
+    int qhbytes;
+    int coeffbytes;
+    size_t row_bytes;
+};
+
+static bool test_vaachas_v2_spec_get(ggml_type type, test_vaachas_v2_spec & spec) {
+    switch (type) {
+        case GGML_TYPE_VT3W6656_V2:  spec = {  6656, 3, 12, 1, 12, 4392 }; return true;
+        case GGML_TYPE_VT3W4096_V2:  spec = {  4096, 3, 12, 1, 12, 2712 }; return true;
+        case GGML_TYPE_VT2W6656_V2:  spec = {  6656, 2, 24, 2,  8, 2824 }; return true;
+        case GGML_TYPE_VT2W19968_V2: spec = { 19968, 2, 24, 2,  8, 8440 }; return true;
+        case GGML_TYPE_VQ4G128_V2:   spec = {  6656, 0,  0, 0,  0, 3440 }; return true;
+        default:                                                        return false;
+    }
+}
+
+static void test_vaachas_store_f32le(uint8_t * p, float value) {
+    uint32_t bits = 0;
+    static_assert(sizeof(bits) == sizeof(value));
+    memcpy(&bits, &value, sizeof(bits));
+    p[0] = uint8_t(bits);
+    p[1] = uint8_t(bits >> 8);
+    p[2] = uint8_t(bits >> 16);
+    p[3] = uint8_t(bits >> 24);
+}
+
+static void test_vaachas_init_vt_row(uint8_t * row, const test_vaachas_v2_spec & spec, size_t row_index) {
+    static const float cmin[3]  = { -0.5f,    0.25f,     -0.125f };
+    static const float cstep[3] = { 1.0f/64,  1.0f/128,  1.0f/32  };
+
+    for (int p = 0; p < spec.nplanes; ++p) {
+        test_vaachas_store_f32le(row + p*4, cmin[p]);
+        test_vaachas_store_f32le(row + 4*spec.nplanes + p*4, cstep[p]);
+    }
+
+    const int group = 5*spec.qb + 4*spec.qhbytes;
+    const int nsuperblocks = spec.width/(4*group);
+    const int qs_bytes = spec.nplanes*4*spec.qb;
+    const int qh_bytes = spec.nplanes*4*spec.qhbytes;
+    const int data_bytes = qs_bytes + qh_bytes;
+    const int sb_bytes = data_bytes + spec.coeffbytes;
+
+    for (int sb = 0; sb < nsuperblocks; ++sb) {
+        uint8_t * block = row + 8*spec.nplanes + sb*sb_bytes;
+        for (int i = 0; i < data_bytes; ++i) {
+            const uint32_t index = uint32_t(sb*data_bytes + i + 31*row_index);
+            block[i] = uint8_t(37u*index + 11u);
+        }
+        uint8_t * coeff = block + data_bytes;
+        for (int unit = 0; unit < spec.nplanes*4; ++unit) {
+            coeff[unit] = uint8_t((17*unit + 11*sb + 5*int(row_index%4) + 7)%64);
+        }
+    }
+}
+
+static void test_vaachas_init_vq4_row(uint8_t * row, size_t row_index) {
+    static const uint16_t scales[3] = { 0x3c00, 0x3800, 0x4000 }; // 1.0, 0.5, 2.0
+    constexpr int ngroups = 52;
+    constexpr int qs_offset = 112;
+    constexpr int qs_group_bytes = 64;
+
+    memset(row, 0, 3440);
+    for (int g = 0; g < ngroups; ++g) {
+        const uint16_t h = scales[(g + row_index)%3];
+        row[2*g] = uint8_t(h);
+        row[2*g + 1] = uint8_t(h >> 8);
+    }
+    for (int i = 0; i < ngroups*qs_group_bytes; ++i) {
+        row[qs_offset + i] = uint8_t(37u*uint32_t(i + 31*row_index) + 19u);
+    }
+}
+
+static bool init_tensor_vaachas_v2(ggml_tensor * tensor) {
+    test_vaachas_v2_spec spec = {};
+    if (!test_vaachas_v2_spec_get(tensor->type, spec)) {
+        return false;
+    }
+
+    const size_t nbytes = ggml_nbytes(tensor);
+    GGML_ASSERT(nbytes%spec.row_bytes == 0);
+    std::vector<uint8_t> data(nbytes, 0);
+
+    const size_t nrows = nbytes/spec.row_bytes;
+    for (size_t r = 0; r < nrows; ++r) {
+        uint8_t * row = data.data() + r*spec.row_bytes;
+        if (tensor->type == GGML_TYPE_VQ4G128_V2) {
+            test_vaachas_init_vq4_row(row, r);
+        } else {
+            test_vaachas_init_vt_row(row, spec, r);
+        }
+    }
+
+    ggml_backend_tensor_set(tensor, data.data(), 0, data.size());
+    return true;
+}
+
 void init_tensor_uniform(ggml_tensor * tensor, float min, float max) {
     if (ggml_is_empty(tensor)) {
+        return;
+    }
+    if (init_tensor_vaachas_v2(tensor)) {
         return;
     }
 
