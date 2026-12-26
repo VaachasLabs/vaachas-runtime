@@ -98,9 +98,7 @@ def main():
                 base = f.split(".")[0]
                 if base in line or f in line:
                     lines[i] = re.sub(r"[0-9a-f]{64}", hashes[f], line)
-        rd_new = "
-".join(lines) + "
-"
+        rd_new = chr(10).join(lines) + chr(10)
         # sm_90 is now native in the CUDA build
         rd_new = rd_new.replace("sm_80/86/89 cubins", "sm_80/86/89/90 cubins")
         if rd_new != rd:
