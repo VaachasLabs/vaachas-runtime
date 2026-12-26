@@ -44,6 +44,9 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
       ROCM_PATH: /opt/rocm
       HIP_PATH: /opt/rocm
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
 
