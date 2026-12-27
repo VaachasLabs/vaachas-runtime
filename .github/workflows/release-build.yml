@@ -20,7 +20,7 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake git python3-pip libssl3 libgomp1 ca-certificates
+          apt-get install -y --no-install-recommends cmake git python3-pip libssl3 libgomp1 ca-certificates patchelf
           rm -rf /var/lib/apt/lists/*
       - name: Build and package CUDA artifacts
         run: bash packaging/build-cuda-release.sh
