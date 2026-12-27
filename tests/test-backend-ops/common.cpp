@@ -104,6 +104,53 @@ static bool test_vaachas_v2_spec_get(ggml_type type, test_vaachas_v2_spec & spec
     }
 }
 
+static bool test_vaachas_v2_bitplane_type(ggml_type type) {
+    return type == GGML_TYPE_VT3W6656_V2 || type == GGML_TYPE_VT3W4096_V2 ||
+        type == GGML_TYPE_VT2W6656_V2 || type == GGML_TYPE_VT2W19968_V2;
+}
+
+static ggml_backend_buffer_type_t test_cpu_repack_buft(ggml_backend_t backend) {
+    ggml_backend_dev_t dev = ggml_backend_get_device(backend);
+    if (dev == nullptr || ggml_backend_dev_type(dev) != GGML_BACKEND_DEVICE_TYPE_CPU) {
+        return nullptr;
+    }
+
+    auto get_extra_bufts = (ggml_backend_dev_get_extra_bufts_t)
+        ggml_backend_reg_get_proc_address(ggml_backend_dev_backend_reg(dev), "ggml_backend_dev_get_extra_bufts");
+    if (get_extra_bufts == nullptr) {
+        return nullptr;
+    }
+
+    for (ggml_backend_buffer_type_t * bufts = get_extra_bufts(dev); bufts != nullptr && *bufts != nullptr; ++bufts) {
+        if (strcmp(ggml_backend_buft_name(*bufts), "CPU_REPACK") == 0) {
+            return *bufts;
+        }
+    }
+    return nullptr;
+}
+
+static bool test_ctx_can_use_cpu_repack(ggml_context * ctx, ggml_backend_buffer_type_t buft) {
+    bool any = false;
+    for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
+        if (t->op != GGML_OP_NONE || !test_vaachas_v2_bitplane_type(t->type)) {
+            return false;
+        }
+        if (ggml_backend_buft_get_alloc_size(buft, t) == ggml_nbytes(t)) {
+            return false;
+        }
+        any = true;
+    }
+    return any;
+}
+
+static ggml_backend_buffer_t test_alloc_weight_ctx_tensors(ggml_context * ctx, ggml_backend_t backend) {
+    ggml_backend_buffer_type_t repack_buft = test_cpu_repack_buft(backend);
+    if (repack_buft != nullptr && test_ctx_can_use_cpu_repack(ctx, repack_buft)) {
+        return ggml_backend_alloc_ctx_tensors_from_buft(ctx, repack_buft);
+    }
+    return ggml_backend_alloc_ctx_tensors(ctx, backend);
+}
+
 static void test_vaachas_store_f32le(uint8_t * p, float value) {
     uint32_t bits = 0;
     static_assert(sizeof(bits) == sizeof(value));
@@ -1528,7 +1575,7 @@ bool test_case::eval_perf(ggml_backend_t backend, const char * op_names_filter, 
 
     ggml_backend_buffer_ptr buf_weights(nullptr);
     if (ctx_weights) {
-        buf_weights.reset(ggml_backend_alloc_ctx_tensors(ctx_weights.get(), backend));
+        buf_weights.reset(test_alloc_weight_ctx_tensors(ctx_weights.get(), backend));
         if (buf_weights == NULL) {
             printf("failed to allocate weight tensors\n");
             return false;

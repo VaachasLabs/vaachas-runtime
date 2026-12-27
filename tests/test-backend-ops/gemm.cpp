@@ -2186,11 +2186,11 @@ void add_perf_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
     // Vaachas v2 production projection shapes at decode batch sizes.
     for (int64_t n : {1, 4, 8}) {
         for (int64_t m : {256, 4096}) {
-            test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT3W6656_V2, GGML_TYPE_F32, m, n, 6656, {1, 1}, {1, 1}));
+            test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT3W6656_V2, GGML_TYPE_F32, m, n, 6656, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
         }
-        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT3W4096_V2, GGML_TYPE_F32, 6656, n, 4096, {1, 1}, {1, 1}));
-        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT2W6656_V2, GGML_TYPE_F32, 19968, n, 6656, {1, 1}, {1, 1}));
-        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT2W19968_V2, GGML_TYPE_F32, 6656, n, 19968, {1, 1}, {1, 1}));
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT3W4096_V2, GGML_TYPE_F32, 6656, n, 4096, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT2W6656_V2, GGML_TYPE_F32, 19968, n, 6656, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT2W19968_V2, GGML_TYPE_F32, 6656, n, 19968, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, true));
         test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VQ4G128_V2, GGML_TYPE_F32, 202048, n, 6656, {1, 1}, {1, 1}));
         // Q4_K controls at the same production shapes measure the backend's normal matvec ceiling.
         for (int64_t m : {256, 4096, 19968, 202048}) {
