@@ -2550,7 +2550,10 @@ int ggml_metal_op_fwht(ggml_metal_op_t ctx, int idx) {
         /*.nrows = */ (int32_t) nrows,
     };
 
-    auto pipeline = ggml_metal_library_get_pipeline_fwht(lib, n, src1->type);
+    const ggml_metal_device_props * props_dev = ggml_metal_device_get_props(ctx->dev);
+    const bool use_tgmem = !props_dev->has_simdgroup_reduction && n >= GGML_METAL_FWHT_TG_MIN_N;
+
+    auto pipeline = ggml_metal_library_get_pipeline_fwht(lib, n, src1->type, use_tgmem);
 
     ggml_metal_encoder_set_pipeline(enc, pipeline);
     ggml_metal_encoder_set_bytes(enc, &args, sizeof(args), 0);

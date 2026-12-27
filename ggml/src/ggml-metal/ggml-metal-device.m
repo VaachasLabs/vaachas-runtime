@@ -2086,7 +2086,12 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
             // still goes through ggml_metal_supports_mul_mat_op
             if (op->src[0]->type == GGML_TYPE_F32 && op->src[1]->type == GGML_TYPE_F16 &&
                 ggml_metal_op_mul_mat_use_fwht(op, dev->props.max_theadgroup_memory_size)) {
-                return has_simdgroup_reduction;
+                return has_simdgroup_reduction || op->src[1]->ne[0] >= GGML_METAL_FWHT_TG_MIN_N;
+            }
+            if (op->src[0]->type == GGML_TYPE_F32 &&
+                ggml_metal_op_mul_mat_use_fwht(op, dev->props.max_theadgroup_memory_size) &&
+                op->src[1]->ne[0] >= GGML_METAL_FWHT_TG_MIN_N) {
+                return true;
             }
             return ggml_metal_supports_mul_mat_op(
                     has_simdgroup_reduction, op, true,

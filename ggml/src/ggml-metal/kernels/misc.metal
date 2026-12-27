@@ -671,6 +671,100 @@ kernel void kernel_fwht_tg(
     }
 }
 
+// Portable wide-block variant for devices without SIMD-scoped permute operations.
+// It uses threadgroup memory for every butterfly level below NT.
+template<int N, int NT, typename src_t>
+kernel void kernel_fwht_tgmem(
+        constant ggml_metal_kargs_fwht & args,
+        device const src_t * src,
+        device float * dst,
+        uint3  tgpig[[threadgroup_position_in_grid]],
+        ushort sgitg[[simdgroup_index_in_threadgroup]],
+        ushort tiisg[[thread_index_in_simdgroup]],
+        ushort3  ntg[[threads_per_threadgroup]]) {
+
+    constexpr int NW = N_SIMDWIDTH;
+    constexpr int NE = N / NT;
+
+    threadgroup float shmem[N];
+
+    const float scale = 1.0f / sqrt((float) N);
+
+    const int64_t r = tgpig.x;
+    if (r >= args.nrows) {
+        return;
+    }
+
+    src += r * N;
+    dst += r * N;
+
+    const int tid = sgitg * NW + tiisg;
+
+    float reg[NE];
+    for (int i = 0; i < NE; i++) {
+        reg[i] = float(src[i*NT + tid])*scale;
+    }
+
+    for (int i = 1; i < NT; i *= 2) {
+        for (int j = 0; j < NE; j++) {
+            shmem[j*NT + tid] = reg[j];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        for (int j = 0; j < NE; j++) {
+            const float val  = reg[j];
+            const float val2 = shmem[j*NT + (tid ^ i)];
+            reg[j] = (tid & i) == 0 ? val2 + val : val2 - val;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    for (int i = NT; i < N; i *= 2) {
+        const int step = i / NT;
+        for (int j = 0; j < NE; j += (2 * step)) {
+            for (int k = 0; k < step; k++) {
+                const float x = reg[j + k];
+                const float y = reg[j + k + step];
+                reg[j + k]        = x + y;
+                reg[j + k + step] = x - y;
+            }
+        }
+    }
+
+    for (int i = 0; i < NE; i++) {
+        dst[i*NT + tid] = reg[i];
+    }
+}
+
+typedef decltype(kernel_fwht_tgmem<512, GGML_METAL_FWHT_TG_NT, float>) kernel_fwht_tgmem_f32_512_t;
+template [[host_name("kernel_fwht_tgmem_f32_512")]] kernel kernel_fwht_tgmem_f32_512_t kernel_fwht_tgmem<512, GGML_METAL_FWHT_TG_NT, float>;
+
+typedef decltype(kernel_fwht_tgmem<1024, GGML_METAL_FWHT_TG_NT, float>) kernel_fwht_tgmem_f32_1024_t;
+template [[host_name("kernel_fwht_tgmem_f32_1024")]] kernel kernel_fwht_tgmem_f32_1024_t kernel_fwht_tgmem<1024, GGML_METAL_FWHT_TG_NT, float>;
+
+typedef decltype(kernel_fwht_tgmem<2048, GGML_METAL_FWHT_TG_NT, float>) kernel_fwht_tgmem_f32_2048_t;
+template [[host_name("kernel_fwht_tgmem_f32_2048")]] kernel kernel_fwht_tgmem_f32_2048_t kernel_fwht_tgmem<2048, GGML_METAL_FWHT_TG_NT, float>;
+
+typedef decltype(kernel_fwht_tgmem<4096, GGML_METAL_FWHT_TG_NT, float>) kernel_fwht_tgmem_f32_4096_t;
+template [[host_name("kernel_fwht_tgmem_f32_4096")]] kernel kernel_fwht_tgmem_f32_4096_t kernel_fwht_tgmem<4096, GGML_METAL_FWHT_TG_NT, float>;
+
+typedef decltype(kernel_fwht_tgmem<8192, GGML_METAL_FWHT_TG_NT, float>) kernel_fwht_tgmem_f32_8192_t;
+template [[host_name("kernel_fwht_tgmem_f32_8192")]] kernel kernel_fwht_tgmem_f32_8192_t kernel_fwht_tgmem<8192, GGML_METAL_FWHT_TG_NT, float>;
+
+typedef decltype(kernel_fwht_tgmem<512, GGML_METAL_FWHT_TG_NT, half>) kernel_fwht_tgmem_f16_512_t;
+template [[host_name("kernel_fwht_tgmem_f16_512")]] kernel kernel_fwht_tgmem_f16_512_t kernel_fwht_tgmem<512, GGML_METAL_FWHT_TG_NT, half>;
+
+typedef decltype(kernel_fwht_tgmem<1024, GGML_METAL_FWHT_TG_NT, half>) kernel_fwht_tgmem_f16_1024_t;
+template [[host_name("kernel_fwht_tgmem_f16_1024")]] kernel kernel_fwht_tgmem_f16_1024_t kernel_fwht_tgmem<1024, GGML_METAL_FWHT_TG_NT, half>;
+
+typedef decltype(kernel_fwht_tgmem<2048, GGML_METAL_FWHT_TG_NT, half>) kernel_fwht_tgmem_f16_2048_t;
+template [[host_name("kernel_fwht_tgmem_f16_2048")]] kernel kernel_fwht_tgmem_f16_2048_t kernel_fwht_tgmem<2048, GGML_METAL_FWHT_TG_NT, half>;
+
+typedef decltype(kernel_fwht_tgmem<4096, GGML_METAL_FWHT_TG_NT, half>) kernel_fwht_tgmem_f16_4096_t;
+template [[host_name("kernel_fwht_tgmem_f16_4096")]] kernel kernel_fwht_tgmem_f16_4096_t kernel_fwht_tgmem<4096, GGML_METAL_FWHT_TG_NT, half>;
+
+typedef decltype(kernel_fwht_tgmem<8192, GGML_METAL_FWHT_TG_NT, half>) kernel_fwht_tgmem_f16_8192_t;
+template [[host_name("kernel_fwht_tgmem_f16_8192")]] kernel kernel_fwht_tgmem_f16_8192_t kernel_fwht_tgmem<8192, GGML_METAL_FWHT_TG_NT, half>;
+
 typedef decltype(kernel_fwht<64, float>) kernel_fwht_f32_t;
 typedef decltype(kernel_fwht<64, half>)  kernel_fwht_f16_t;
 
