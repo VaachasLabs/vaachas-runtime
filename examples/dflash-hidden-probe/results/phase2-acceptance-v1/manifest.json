@@ -1,0 +1,53 @@
+{
+  "format_version": 1,
+  "created_utc": "2026-12-27T17:53:24Z",
+  "settings": {
+    "n_predict": 512,
+    "warmup_predict": 16,
+    "ctx": 32768,
+    "batch": 2048,
+    "ubatch": 512,
+    "threads": 32,
+    "test_ngl": 999,
+    "reference_ngl": 0,
+    "draft_ngl": 999,
+    "spec_draft_n_max": 15,
+    "spec_draft_n_ubatch": 512,
+    "spec_draft_p_min": 0.0,
+    "flash_attention": "on",
+    "sampling": "greedy target, greedy draft, temperature 0, top_k 1, seed 42"
+  },
+  "prompts": [
+    {
+      "name": "coding",
+      "path": "examples/dflash-hidden-probe/prompts/coding.txt",
+      "sha256": "d0df700dd1905361105e671d78932c3733351bf823e10841cd0a8968632a2e51",
+      "bytes": 1392
+    },
+    {
+      "name": "reasoning",
+      "path": "examples/dflash-hidden-probe/prompts/reasoning.txt",
+      "sha256": "63af7f9b6df8eb48af13921cf2c7495d42d2987c99e16af7c797b5abc3f779a2",
+      "bytes": 1350
+    },
+    {
+      "name": "multilingual",
+      "path": "examples/dflash-hidden-probe/prompts/multilingual.txt",
+      "sha256": "789f25efccee14f2fde41640e0796181be31c3db6673d845fc914d763250090e",
+      "bytes": 1403
+    },
+    {
+      "name": "prose",
+      "path": "examples/dflash-hidden-probe/prompts/prose.txt",
+      "sha256": "520deac5aed0a01b94ff18e0b41fbfaff2ab2ae48ddfc141575d17a3538d1d67",
+      "bytes": 1367
+    },
+    {
+      "name": "tool-call",
+      "path": "examples/dflash-hidden-probe/prompts/tool-call.txt",
+      "sha256": "42fd5b009e31cdf886762ecdb01376b3c86169bb249bcfe657a4c6624c433fd3",
+      "bytes": 1352
+    }
+  ],
+  "note": "Correctness/count-based acceptance measurement only. Server timing fields may exist in raw responses but are not performance evidence."
+}

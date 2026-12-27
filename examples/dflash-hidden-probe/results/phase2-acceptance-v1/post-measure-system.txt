@@ -1,0 +1,37 @@
+=== post-measure nvidia-smi ===
+Sun Dec 27 18:05:19 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 610.57.04              KMD Version: 610.57.04     CUDA UMD Version: 13.3     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 4090        On  |   00000000:06:00.0 Off |                  Off |
+| 30%   60C    P2            299W /  300W |       1MiB /  24564MiB |     98%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+=== post-measure memory/disk ===
+               total        used        free      shared  buff/cache   available
+Mem:           108Gi       3.2Gi       6.1Gi       5.0Mi        98Gi       103Gi
+Swap:             0B          0B          0B
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         160G   75G   86G  47% /
+tmpfs            64M     0   64M   0% /dev
+shm              54G     0   54G   0% /dev/shm
+/dev/sdb        1.0T  394G  630G  39% /etc/hosts
+tmpfs            11G  1.5M   11G   1% /run/nvidia-persistenced/socket
+/dev/sda1       485G   43G  442G   9% /usr/bin/nvidia-smi
+tmpfs           4.0K  4.0K     0 100% /run/nvidia-ctk-hook/2f54c4af-52ad-48b1-8df0-b1c7ca40007c
+tmpfs            55G     0   55G   0% /proc/acpi
+tmpfs            55G     0   55G   0% /proc/scsi
+tmpfs            55G     0   55G   0% /sys/firmware
+tmpfs            55G     0   55G   0% /sys/devices/virtual/powercap

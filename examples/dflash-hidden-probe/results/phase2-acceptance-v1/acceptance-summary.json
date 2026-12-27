@@ -1,0 +1,354 @@
+{
+  "format_version": 1,
+  "arms": {
+    "reference-bf16-target-bf16-draft": {
+      "status": "ok",
+      "purpose": "exact BF16 target and BF16-lineage draft reference",
+      "totals": {
+        "draft_tokens": 6527,
+        "accepted_tokens": 2108,
+        "verification_steps": 445,
+        "accepted_per_pos": {
+          "0": 366,
+          "1": 278,
+          "2": 229,
+          "3": 182,
+          "4": 154,
+          "5": 127,
+          "6": 115,
+          "7": 101,
+          "8": 94,
+          "9": 89,
+          "10": 84,
+          "11": 80,
+          "12": 75,
+          "13": 71,
+          "14": 63
+        }
+      },
+      "rates": {
+        "accept_rate": 0.3229661406465451,
+        "accept_len": 5.737078651685393
+      },
+      "failed_requests": 0,
+      "accounting_mismatches": 0,
+      "output_sanity_suspects": 0,
+      "error": null,
+      "memory_pre_launch": {
+        "gpu_used_mib": 1,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 0,
+        "compute_apps": []
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 8808,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 8798,
+        "compute_apps": [
+          {
+            "pid": 18563,
+            "used_mib": 8798
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 8866,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 8856,
+        "compute_apps": [
+          {
+            "pid": 18563,
+            "used_mib": 8856
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 8876,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 8866,
+        "compute_apps": [
+          {
+            "pid": 18563,
+            "used_mib": 8866
+          }
+        ]
+      }
+    },
+    "reference-bf16-target-q8-draft": {
+      "status": "ok",
+      "purpose": "BF16 target with Q8 draft quantization control",
+      "totals": {
+        "draft_tokens": 6438,
+        "accepted_tokens": 2114,
+        "verification_steps": 439,
+        "accepted_per_pos": {
+          "0": 359,
+          "1": 274,
+          "2": 225,
+          "3": 187,
+          "4": 158,
+          "5": 133,
+          "6": 119,
+          "7": 104,
+          "8": 94,
+          "9": 88,
+          "10": 84,
+          "11": 81,
+          "12": 74,
+          "13": 71,
+          "14": 63
+        }
+      },
+      "rates": {
+        "accept_rate": 0.3283628456042249,
+        "accept_len": 5.815489749430524
+      },
+      "failed_requests": 0,
+      "accounting_mismatches": 0,
+      "output_sanity_suspects": 0,
+      "error": null,
+      "memory_pre_launch": {
+        "gpu_used_mib": 1,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 0,
+        "compute_apps": []
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 6286,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 6276,
+        "compute_apps": [
+          {
+            "pid": 18707,
+            "used_mib": 6276
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 6342,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 6332,
+        "compute_apps": [
+          {
+            "pid": 18707,
+            "used_mib": 6332
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 6352,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 6342,
+        "compute_apps": [
+          {
+            "pid": 18707,
+            "used_mib": 6342
+          }
+        ]
+      }
+    },
+    "vaachas-target-bf16-draft": {
+      "status": "ok",
+      "purpose": "Vaachas target with BF16-lineage draft numerics control",
+      "totals": {
+        "draft_tokens": 7069,
+        "accepted_tokens": 2070,
+        "verification_steps": 484,
+        "accepted_per_pos": {
+          "0": 372,
+          "1": 296,
+          "2": 228,
+          "3": 173,
+          "4": 148,
+          "5": 122,
+          "6": 110,
+          "7": 101,
+          "8": 92,
+          "9": 83,
+          "10": 75,
+          "11": 74,
+          "12": 71,
+          "13": 65,
+          "14": 60
+        }
+      },
+      "rates": {
+        "accept_rate": 0.2928278398641958,
+        "accept_len": 5.276859504132231
+      },
+      "failed_requests": 0,
+      "accounting_mismatches": 0,
+      "output_sanity_suspects": 0,
+      "error": null,
+      "memory_pre_launch": {
+        "gpu_used_mib": 1,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 0,
+        "compute_apps": []
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 18854,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 18844,
+        "compute_apps": [
+          {
+            "pid": 18844,
+            "used_mib": 18844
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 19162,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 19152,
+        "compute_apps": [
+          {
+            "pid": 18844,
+            "used_mib": 19152
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 19246,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 19236,
+        "compute_apps": [
+          {
+            "pid": 18844,
+            "used_mib": 19236
+          }
+        ]
+      }
+    },
+    "vaachas-target-q8-draft": {
+      "status": "ok",
+      "purpose": "Vaachas target with practical Q8 draft",
+      "totals": {
+        "draft_tokens": 7051,
+        "accepted_tokens": 2076,
+        "verification_steps": 478,
+        "accepted_per_pos": {
+          "0": 379,
+          "1": 302,
+          "2": 232,
+          "3": 175,
+          "4": 151,
+          "5": 130,
+          "6": 111,
+          "7": 101,
+          "8": 90,
+          "9": 76,
+          "10": 73,
+          "11": 70,
+          "12": 66,
+          "13": 62,
+          "14": 58
+        }
+      },
+      "rates": {
+        "accept_rate": 0.29442632250744577,
+        "accept_len": 5.343096234309623
+      },
+      "failed_requests": 0,
+      "accounting_mismatches": 0,
+      "output_sanity_suspects": 0,
+      "error": null,
+      "memory_pre_launch": {
+        "gpu_used_mib": 1,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 0,
+        "compute_apps": []
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 16374,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 16364,
+        "compute_apps": [
+          {
+            "pid": 18934,
+            "used_mib": 16364
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 16678,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 16668,
+        "compute_apps": [
+          {
+            "pid": 18934,
+            "used_mib": 16668
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 16764,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 16754,
+        "compute_apps": [
+          {
+            "pid": 18934,
+            "used_mib": 16754
+          }
+        ]
+      }
+    },
+    "vaachas-target-only-memory": {
+      "status": "ok",
+      "purpose": "target-only memory and greedy-output baseline",
+      "totals": {
+        "draft_tokens": 0,
+        "accepted_tokens": 0,
+        "verification_steps": 0,
+        "accepted_per_pos": {}
+      },
+      "rates": {
+        "accept_rate": null,
+        "accept_len": null
+      },
+      "failed_requests": 0,
+      "accounting_mismatches": 0,
+      "output_sanity_suspects": 0,
+      "error": null,
+      "memory_pre_launch": {
+        "gpu_used_mib": 1,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 0,
+        "compute_apps": []
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 13012,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13002,
+        "compute_apps": [
+          {
+            "pid": 19024,
+            "used_mib": 13002
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 13290,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13280,
+        "compute_apps": [
+          {
+            "pid": 19024,
+            "used_mib": 13280
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 13320,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13310,
+        "compute_apps": [
+          {
+            "pid": 19024,
+            "used_mib": 13310
+          }
+        ]
+      }
+    }
+  }
+}
