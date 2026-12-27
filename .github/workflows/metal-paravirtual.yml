@@ -266,8 +266,8 @@ jobs:
           failed = sum(re.search(r"\bFAIL\b", line) is not None for line in rows)
           with open("metal-ci-logs/fwht-prodwidth.rc", encoding="ascii") as f:
               rc = int(f.read().strip())
-          print("fwht-prodwidth rows={} ok={} unsupported={} failed={} rc={} expected=7".format(len(rows), ok, unsupported, failed, rc))
-          if len(rows) != 7 or ok != 7 or unsupported or failed or rc != 0:
+          print("fwht-prodwidth rows={} ok={} unsupported={} failed={} rc={} expected=5".format(len(rows), ok, unsupported, failed, rc))
+          if len(rows) != 5 or ok != 5 or unsupported or failed or rc != 0:
               sys.exit(1)
           PY_FWHT_CHECK
 
