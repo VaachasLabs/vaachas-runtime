@@ -79,7 +79,7 @@ jobs:
           set -euo pipefail
           ./build-ci/bin/test-vaachas-codec --require-repack 2>&1 | tee arm-ci-logs/codec.log
           VAACHAS_V2_Q8=0 ./build-ci/bin/test-vaachas-codec --require-repack 2>&1 | tee arm-ci-logs/codec-q16.log
-          VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/test-vaachas-codec --require-control 2>&1 | tee arm-ci-logs/codec-control.log
+          VAACHAS_V2_DISABLE_REPACK=1 VAACHAS_V2_DISABLE_VQ4_NEON=1 ./build-ci/bin/test-vaachas-codec --require-control 2>&1 | tee arm-ci-logs/codec-control.log
 
       - name: Run non-dotprod fallback codec oracle
         shell: bash
@@ -151,7 +151,7 @@ jobs:
             local shape="$3"
             local log="arm-ci-logs/perf-${mode}-${type}.log"
             if [ "$mode" = "control" ]; then
-              VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/test-backend-ops perf -b CPU -o MUL_MAT -p "type_a=${type},type_b=f32,${shape}" > "$log" 2>&1
+              VAACHAS_V2_DISABLE_REPACK=1 VAACHAS_V2_DISABLE_VQ4_NEON=1 ./build-ci/bin/test-backend-ops perf -b CPU -o MUL_MAT -p "type_a=${type},type_b=f32,${shape}" > "$log" 2>&1
             else
               ./build-ci/bin/test-backend-ops perf -b CPU -o MUL_MAT -p "type_a=${type},type_b=f32,${shape}" > "$log" 2>&1
             fi
@@ -162,6 +162,7 @@ jobs:
             run_perf "$mode" vt3w4096v2  'm=6656,n=[14],k=4096'
             run_perf "$mode" vt2w6656v2  'm=19968,n=[14],k=6656'
             run_perf "$mode" vt2w19968v2 'm=6656,n=[14],k=19968'
+            run_perf "$mode" vq4g128v2   'm=202048,n=[14],k=6656'
           done
 
           python3 - <<'PY_PERF' 2>&1 | tee arm-ci-logs/perf-summary.txt
@@ -174,6 +175,7 @@ jobs:
               'vt3w4096v2':  (2712, 3288),
               'vt2w6656v2':  (2824, 3448),
               'vt2w19968v2': (8440, 10312),
+              'vq4g128v2':   (3440, 3440),
           }
           results = {}
           for mode in ('control', 'neon'):
@@ -217,7 +219,7 @@ jobs:
               for failure in failures:
                   print('PERF-GATE-FAIL:', failure)
               sys.exit(1)
-          print('PERF-GATE-PASS: all VT production-shape decode cases are at least 3x scalar')
+          print('PERF-GATE-PASS: all v2 production-shape decode cases are at least 3x scalar')
           PY_PERF
 
       - name: Synthetic Muse-Glimmer v2 end-to-end probe
@@ -230,13 +232,13 @@ jobs:
           synthetic-probe/venv/bin/python scripts/vaachas-synthetic-probe.py synthetic-probe/vaachas-synthetic.gguf --vocab-size 64 --layers 4 2>&1 | tee arm-ci-logs/synthetic-generate.log
           sha256sum synthetic-probe/vaachas-synthetic.gguf 2>&1 | tee arm-ci-logs/synthetic-sha256.txt
           set +e
-          VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > arm-ci-logs/synthetic-control.out 2> arm-ci-logs/synthetic-control.err
+          VAACHAS_V2_DISABLE_REPACK=1 VAACHAS_V2_DISABLE_VQ4_NEON=1 ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > arm-ci-logs/synthetic-control.out 2> arm-ci-logs/synthetic-control.err
           echo "$?" > arm-ci-logs/synthetic-control.rc
           ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > arm-ci-logs/synthetic-neon.out 2> arm-ci-logs/synthetic-neon.err
           echo "$?" > arm-ci-logs/synthetic-neon.rc
           VAACHAS_V2_Q8=0 ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > arm-ci-logs/synthetic-q16.out 2> arm-ci-logs/synthetic-q16.err
           echo "$?" > arm-ci-logs/synthetic-q16.rc
-          VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/llama-debug -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -p '<t002><t003><t004>' --save-logits --logits-output-dir synthetic-probe/logits-control > arm-ci-logs/synthetic-control-debug.out 2> arm-ci-logs/synthetic-control-debug.err
+          VAACHAS_V2_DISABLE_REPACK=1 VAACHAS_V2_DISABLE_VQ4_NEON=1 ./build-ci/bin/llama-debug -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -p '<t002><t003><t004>' --save-logits --logits-output-dir synthetic-probe/logits-control > arm-ci-logs/synthetic-control-debug.out 2> arm-ci-logs/synthetic-control-debug.err
           echo "$?" > arm-ci-logs/synthetic-control-debug.rc
           ./build-ci/bin/llama-debug -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -p '<t002><t003><t004>' --save-logits --logits-output-dir synthetic-probe/logits-neon > arm-ci-logs/synthetic-neon-debug.out 2> arm-ci-logs/synthetic-neon-debug.err
           echo "$?" > arm-ci-logs/synthetic-neon-debug.rc

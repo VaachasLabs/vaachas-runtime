@@ -14,6 +14,9 @@
 #include <float.h>
 #include <stdlib.h> // for qsort
 #include <stdio.h>  // for GGML_ASSERT
+#if defined(__aarch64__) && defined(__ARM_NEON)
+#include <stdatomic.h>
+#endif
 
 #define UNUSED GGML_UNUSED
 
@@ -737,6 +740,58 @@ static inline float vaachas_v2_hsum8_ps_avx2(__m256 v) {
 }
 #endif
 
+static inline float vaachas_v2_vq4_group_dot_scalar(const uint8_t * GGML_RESTRICT qs, const float * GGML_RESTRICT ygroup) {
+    float sum = 0.0f;
+    for (int j = 0; j < VQ4G128_V2_QS_GROUP_BYTES; ++j) {
+        const uint8_t q = qs[j];
+        sum += (float) ((q & 0x0f) - 7)*ygroup[j];
+        sum += (float) ((q >> 4) - 7)*ygroup[j + VQ4G128_V2_QS_GROUP_BYTES];
+    }
+    return sum;
+}
+
+#if defined(__aarch64__) && defined(__ARM_NEON)
+static bool vaachas_v2_vq4_neon_disabled() {
+    static atomic_int disabled = -1;
+    int value = atomic_load_explicit(&disabled, memory_order_relaxed);
+    if (value < 0) {
+        value = getenv("VAACHAS_V2_DISABLE_VQ4_NEON") != NULL;
+        atomic_store_explicit(&disabled, value, memory_order_relaxed);
+    }
+    return value != 0;
+}
+
+static inline int8x16_t vaachas_v2_vq4_low16_neon(uint8x16_t packed) {
+    return vreinterpretq_s8_u8(vsubq_u8(vandq_u8(packed, vdupq_n_u8(0x0f)), vdupq_n_u8(7)));
+}
+
+static inline int8x16_t vaachas_v2_vq4_high16_neon(uint8x16_t packed) {
+    return vreinterpretq_s8_u8(vsubq_u8(vshrq_n_u8(packed, 4), vdupq_n_u8(7)));
+}
+
+static inline void vaachas_v2_vq4_dot16_neon(int8x16_t qv, const float * GGML_RESTRICT y, float32x4_t * acc) {
+    const int16x8_t qlo16 = vmovl_s8(vget_low_s8(qv));
+    const int16x8_t qhi16 = vmovl_s8(vget_high_s8(qv));
+    acc[0] = vfmaq_f32(acc[0], vcvtq_f32_s32(vmovl_s16(vget_low_s16(qlo16))), vld1q_f32(y));
+    acc[1] = vfmaq_f32(acc[1], vcvtq_f32_s32(vmovl_s16(vget_high_s16(qlo16))), vld1q_f32(y + 4));
+    acc[2] = vfmaq_f32(acc[2], vcvtq_f32_s32(vmovl_s16(vget_low_s16(qhi16))), vld1q_f32(y + 8));
+    acc[3] = vfmaq_f32(acc[3], vcvtq_f32_s32(vmovl_s16(vget_high_s16(qhi16))), vld1q_f32(y + 12));
+}
+
+static inline float vaachas_v2_vq4_group_dot_neon(const uint8_t * GGML_RESTRICT qs, const float * GGML_RESTRICT ygroup) {
+    float32x4_t lowacc[4] = { vdupq_n_f32(0.0f), vdupq_n_f32(0.0f), vdupq_n_f32(0.0f), vdupq_n_f32(0.0f) };
+    float32x4_t highacc[4] = { vdupq_n_f32(0.0f), vdupq_n_f32(0.0f), vdupq_n_f32(0.0f), vdupq_n_f32(0.0f) };
+    for (int j = 0; j < VQ4G128_V2_QS_GROUP_BYTES; j += 16) {
+        const uint8x16_t packed = vld1q_u8(qs + j);
+        vaachas_v2_vq4_dot16_neon(vaachas_v2_vq4_low16_neon(packed), ygroup + j, lowacc);
+        vaachas_v2_vq4_dot16_neon(vaachas_v2_vq4_high16_neon(packed), ygroup + j + VQ4G128_V2_QS_GROUP_BYTES, highacc);
+    }
+    const float32x4_t lowsum = vaddq_f32(vaddq_f32(lowacc[0], lowacc[1]), vaddq_f32(lowacc[2], lowacc[3]));
+    const float32x4_t highsum = vaddq_f32(vaddq_f32(highacc[0], highacc[1]), vaddq_f32(highacc[2], highacc[3]));
+    return vaddvq_f32(vaddq_f32(lowsum, highsum));
+}
+#endif
+
 void ggml_vec_dot_vq4g128v2_f32(int n, float * GGML_RESTRICT s, size_t bs, const void * GGML_RESTRICT vx, size_t bx, const void * GGML_RESTRICT vy, size_t by, int nrc) {
     assert(n == QK_VQ4G128_V2);
     assert(nrc == 1);
@@ -790,20 +845,21 @@ void ggml_vec_dot_vq4g128v2_f32(int n, float * GGML_RESTRICT s, size_t bs, const
         const __m256 sum23 = _mm256_add_ps(acc2, acc3);
         sumf += d*vaachas_v2_hsum8_ps_avx2(_mm256_add_ps(sum01, sum23));
     }
+#elif defined(__aarch64__) && defined(__ARM_NEON)
+    const bool use_neon = !vaachas_v2_vq4_neon_disabled();
+    for (int g = 0; g < VQ4G128_V2_NGROUPS; ++g) {
+        const float d = GGML_CPU_FP16_TO_FP32(vaachas_v2_load_u16le(x->scales + 2*g));
+        const uint8_t * qs = x->qs + g*VQ4G128_V2_QS_GROUP_BYTES;
+        const float * ygroup = y + g*VQ4G128_V2_GROUP;
+        const float sum = use_neon ? vaachas_v2_vq4_group_dot_neon(qs, ygroup) : vaachas_v2_vq4_group_dot_scalar(qs, ygroup);
+        sumf += d*sum;
+    }
 #else
     for (int g = 0; g < VQ4G128_V2_NGROUPS; ++g) {
         const float d = GGML_CPU_FP16_TO_FP32(vaachas_v2_load_u16le(x->scales + 2*g));
         const uint8_t * qs = x->qs + g*VQ4G128_V2_QS_GROUP_BYTES;
         const float * ygroup = y + g*VQ4G128_V2_GROUP;
-        float sum = 0.0f;
-
-        for (int j = 0; j < VQ4G128_V2_QS_GROUP_BYTES; ++j) {
-            const uint8_t q = qs[j];
-            sum += (float) ((q & 0x0f) - 7)*ygroup[j];
-            sum += (float) ((q >> 4) - 7)*ygroup[j + VQ4G128_V2_QS_GROUP_BYTES];
-        }
-
-        sumf += d*sum;
+        sumf += d*vaachas_v2_vq4_group_dot_scalar(qs, ygroup);
     }
 #endif
 

@@ -571,6 +571,121 @@ bool test_vt_repack_spec(const repack_test_env & env, const vt_spec & spec, int6
     return true;
 }
 
+bool test_vq4_backend_spec(const repack_test_env & env, int64_t tokens) {
+    constexpr int64_t rows = 37;
+    constexpr int width = 6656;
+    constexpr size_t row_bytes = 3440;
+    constexpr int ngroups = 52;
+    constexpr int group = 128;
+    constexpr int qs_offset = 112;
+    constexpr int qs_group_bytes = 64;
+
+    std::vector<uint8_t> weight_data(size_t(rows)*row_bytes);
+    for (int64_t r = 0; r < rows; ++r) {
+        std::vector<uint8_t> row = make_vq4_row();
+        for (int i = 0; i < ngroups*qs_group_bytes; ++i) {
+            row[qs_offset + i] = uint8_t(row[qs_offset + i] + 17u*uint32_t(r));
+        }
+        std::memcpy(weight_data.data() + size_t(r)*row_bytes, row.data(), row_bytes);
+    }
+
+    ggml_init_params wparams = {
+        /* .mem_size = */ ggml_tensor_overhead(),
+        /* .mem_base = */ nullptr,
+        /* .no_alloc = */ true,
+    };
+    ggml_context_ptr ctx_w(ggml_init(wparams));
+    if (!ctx_w) {
+        std::printf("FAIL vq4g128v2 backend weight context\n");
+        return false;
+    }
+    ggml_tensor * w = ggml_new_tensor_2d(ctx_w.get(), GGML_TYPE_VQ4G128_V2, width, rows);
+    ggml_backend_buffer_ptr wbuf(ggml_backend_alloc_ctx_tensors_from_buft(ctx_w.get(), env.cpu_buft));
+    if (!wbuf) {
+        std::printf("FAIL vq4g128v2 backend weight allocation\n");
+        return false;
+    }
+    ggml_backend_tensor_set(w, weight_data.data(), 0, weight_data.size());
+
+    std::vector<float> xdata(size_t(width)*tokens);
+    for (int64_t token = 0; token < tokens; ++token) {
+        for (int i = 0; i < width; ++i) {
+            xdata[size_t(token)*width + i] = float(((i*37 + 11 + int(token)*17)%5) - 2)*0.125f;
+        }
+    }
+
+    std::vector<float> expected(size_t(rows)*tokens, 0.0f);
+    for (int64_t token = 0; token < tokens; ++token) {
+        for (int64_t r = 0; r < rows; ++r) {
+            const uint8_t * row = weight_data.data() + size_t(r)*row_bytes;
+            float rowsum = 0.0f;
+            for (int g = 0; g < ngroups; ++g) {
+                const float d = ggml_fp16_to_fp32(load_u16le(row + 2*g));
+                const uint8_t * qs = row + qs_offset + g*qs_group_bytes;
+                const float * ygroup = xdata.data() + size_t(token)*width + g*group;
+                float sum = 0.0f;
+                for (int j = 0; j < qs_group_bytes; ++j) {
+                    const uint8_t q = qs[j];
+                    sum += float((q & 0x0f) - 7)*ygroup[j];
+                    sum += float((q >> 4) - 7)*ygroup[j + qs_group_bytes];
+                }
+                rowsum += d*sum;
+            }
+            expected[size_t(token)*rows + r] = rowsum;
+        }
+    }
+
+    ggml_init_params params = {
+        /* .mem_size = */ 4*ggml_tensor_overhead() + ggml_graph_overhead(),
+        /* .mem_base = */ nullptr,
+        /* .no_alloc = */ true,
+    };
+    ggml_context_ptr ctx(ggml_init(params));
+    if (!ctx) {
+        std::printf("FAIL vq4g128v2 backend compute context\n");
+        return false;
+    }
+    ggml_tensor * x = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, width, tokens);
+    ggml_tensor * out = ggml_mul_mat(ctx.get(), w, x);
+    ggml_backend_buffer_ptr buf(ggml_backend_alloc_ctx_tensors_from_buft(ctx.get(), env.cpu_buft));
+    if (!buf) {
+        std::printf("FAIL vq4g128v2 backend compute allocation\n");
+        return false;
+    }
+    ggml_backend_tensor_set(x, xdata.data(), 0, xdata.size()*sizeof(float));
+
+    if (!ggml_backend_supports_op(env.backend.get(), out)) {
+        std::printf("FAIL vq4g128v2 backend mul_mat unsupported n=%lld\n", (long long) tokens);
+        return false;
+    }
+
+    ggml_cgraph * gf = ggml_new_graph(ctx.get());
+    ggml_build_forward_expand(gf, out);
+    if (ggml_backend_graph_compute(env.backend.get(), gf) != GGML_STATUS_SUCCESS) {
+        std::printf("FAIL vq4g128v2 backend compute n=%lld\n", (long long) tokens);
+        return false;
+    }
+
+    std::vector<float> got(size_t(rows)*tokens);
+    ggml_backend_tensor_get(out, got.data(), 0, got.size()*sizeof(float));
+
+    int mismatches = 0;
+    float max_abs = 0.0f;
+    for (size_t i = 0; i < got.size(); ++i) {
+        const float diff = std::abs(got[i] - expected[i]);
+        max_abs = std::max(max_abs, diff);
+        if (got[i] != expected[i]) {
+            ++mismatches;
+        }
+    }
+    std::printf("vaachas vq4g128v2 backend n=%lld mismatches=%d max_abs=%.6g\n", (long long) tokens, mismatches, max_abs);
+    if (mismatches != 0) {
+        std::printf("FAIL vq4g128v2 backend exact power-of-two oracle n=%lld\n", (long long) tokens);
+        return false;
+    }
+    return true;
+}
+
 bool test_vt_repack(bool require_repack, bool require_control) {
     repack_test_env env;
     if (!init_repack_test_env(env)) {
@@ -588,6 +703,9 @@ bool test_vt_repack(bool require_repack, bool require_control) {
             all_repack = all_repack && used_repack;
             all_control = all_control && !used_repack;
         }
+    }
+    for (int64_t tokens : {1, 4, 8}) {
+        ok = test_vq4_backend_spec(env, tokens) && ok;
     }
 
     if (require_repack && !all_repack) {
