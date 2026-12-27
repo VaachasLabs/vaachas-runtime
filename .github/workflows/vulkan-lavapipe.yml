@@ -111,13 +111,13 @@ jobs:
         run: |
           set -euo pipefail
           GGML_VK_VISIBLE_DEVICES=0 GGML_VK_DISABLE_VAACHAS_DP4A=1 ./build-ci/bin/test-backend-ops test -b Vulkan0 -o MUL_MAT -p 'type_a=vt3w6656v2' > vk-ci-logs/mulmat-vt3w6656v2-dp4a-kill.log 2>&1
-          grep -q '12/12 tests passed' vk-ci-logs/mulmat-vt3w6656v2-dp4a-kill.log
+          grep -q '14/14 tests passed' vk-ci-logs/mulmat-vt3w6656v2-dp4a-kill.log
 
       - name: Probe v2 kill switch
         run: |
           set -euo pipefail
           GGML_VK_VISIBLE_DEVICES=0 GGML_VK_DISABLE_VAACHAS=1 ./build-ci/bin/test-backend-ops support -o MUL_MAT -p 'type_a=vt3w6656v2' > vk-ci-logs/killswitch-support.log 2>&1
-          test "$(grep -c 'NOT SUPPORTED' vk-ci-logs/killswitch-support.log)" -eq 12
+          test "$(grep -c 'NOT SUPPORTED' vk-ci-logs/killswitch-support.log)" -eq 14
 
       - name: Upload Vulkan lavapipe evidence
         if: always()
