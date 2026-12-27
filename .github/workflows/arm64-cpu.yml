@@ -23,7 +23,9 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake build-essential ca-certificates python3
+          sudo apt-get install -y --no-install-recommends cmake build-essential gcc-14 g++-14 ca-certificates python3
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
 
       - name: Capture ARM host inventory
         shell: bash
@@ -46,6 +48,8 @@ jobs:
             echo "compilers:"
             cc --version | head -1
             c++ --version | head -1
+            gcc-14 --version | head -1
+            g++-14 --version | head -1
             cmake --version | head -1
           } 2>&1 | tee arm-ci-logs/host-inventory.txt
 
