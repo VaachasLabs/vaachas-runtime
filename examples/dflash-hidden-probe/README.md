@@ -132,7 +132,7 @@ python examples/dflash-hidden-probe/run_phase2_acceptance.py \
   --prompt-dir examples/dflash-hidden-probe/prompts \
   --output-dir /path/to/phase2-results \
   --test-ngl 999 \
-  --reference-ngl 8 \
+  --reference-ngl 16 \
   --draft-ngl 999 \
   --ctx 32768 \
   --batch 2048 \
@@ -140,7 +140,7 @@ python examples/dflash-hidden-probe/run_phase2_acceptance.py \
   --threads 32
 ```
 
-Use `--arms` and `--prompts` for smaller mechanical smoke runs. The reference target's partial layer offload is an operational memory setting imposed by a 24 GB card; the BF16 reference plus a BF16 draft cannot use the Phase 1 `--reference-ngl 16` layout within that VRAM budget. Device placement is recorded exactly and is not a semantic part of the acceptance comparison.
+Use `--arms` and `--prompts` for smaller mechanical smoke runs. The reference target's partial layer offload is an operational memory setting imposed by a 24 GB card. On the RTX 4090 smoke machine, `--reference-ngl 8` produced degenerate target-only BF16 outputs, while `--reference-ngl 16` produced coherent target-only outputs and the BF16 reference plus BF16 draft fit with little headroom (about 23.1 GiB of 24.0 GiB after warmup). Device placement is recorded exactly and is not a semantic part of the acceptance comparison.
 
 ## Non-GPU validation performed
 
