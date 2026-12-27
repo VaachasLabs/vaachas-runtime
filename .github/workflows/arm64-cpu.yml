@@ -80,6 +80,17 @@ jobs:
           ./build-ci/bin/test-vaachas-codec --require-repack 2>&1 | tee arm-ci-logs/codec.log
           VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/test-vaachas-codec --require-control 2>&1 | tee arm-ci-logs/codec-control.log
 
+      - name: Run non-dotprod fallback codec oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf fallback-test
+          mkdir fallback-test
+          cp build-ci/bin/test-vaachas-codec fallback-test/
+          cp -a build-ci/bin/libggml*.so* fallback-test/
+          find fallback-test \( -type f -o -type l \) -name 'libggml-cpu-*.so*' ! -name 'libggml-cpu-armv8.0_1.so*' -delete
+          (cd fallback-test && ./test-vaachas-codec --require-control) 2>&1 | tee arm-ci-logs/codec-armv8-fallback.log
+
       - name: Run v2 ARM CPU operator oracle
         shell: bash
         run: |
