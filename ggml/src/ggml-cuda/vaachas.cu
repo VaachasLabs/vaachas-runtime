@@ -30,6 +30,20 @@ static __device__ __forceinline__ float vaachas_mm_f32le(const uint8_t * p) {
     return __uint_as_float(v);
 }
 
+static __device__ __forceinline__ half vaachas_v2_half_from_i16_bits(const int16_t x) {
+    static_assert(sizeof(half) == sizeof(int16_t), "unexpected half size");
+    half out;
+    memcpy(&out, &x, sizeof(out));
+    return out;
+}
+
+static __device__ __forceinline__ int vaachas_v2_i16_bits_from_half(const half x) {
+    static_assert(sizeof(half) == sizeof(int16_t), "unexpected half size");
+    int16_t out;
+    memcpy(&out, &x, sizeof(out));
+    return out;
+}
+
 static __device__ __forceinline__ int vaachas_mm_u6v2(const uint8_t * qs, const int index) {
     return qs[index];
 }
@@ -338,7 +352,7 @@ static __global__ void vaachas_quantize_q8pt_kernel(
     if ((local%32) == 0) {
         const int subs = group/32;
         half2 * ds = (half2 *) (row + width_padded) + g*subs + local/32;
-        *ds = make_half2(__float2half(d), __short_as_half((short) isum));
+        *ds = make_half2(__float2half(d), vaachas_v2_half_from_i16_bits((int16_t) isum));
     }
 }
 
@@ -536,7 +550,7 @@ static __global__ void vaachas_mul_mat_v2_kernel(
 
 #pragma unroll
     for (int t = 0; t < TOK_TILE; ++t) {
-        acc[t] = warp_reduce_sum(acc[t]);
+        acc[t] = warp_reduce_sum<32>(acc[t]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -624,7 +638,7 @@ static __global__ void vq4g128_v2_coal_kernel(
 
 #pragma unroll
     for (int t = 0; t < TOK_TILE; ++t) {
-        acc[t] = warp_reduce_sum(acc[t]);
+        acc[t] = warp_reduce_sum<32>(acc[t]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -782,7 +796,7 @@ static __global__ void __launch_bounds__(128, ROWS == 4 ? 4 : 1) vaachas_mul_mat
 
 #pragma unroll
     for (int r = 0; r < ROWS; ++r) {
-        acc[r] = warp_reduce_sum(acc[r]);
+        acc[r] = warp_reduce_sum<32>(acc[r]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -933,7 +947,7 @@ static __global__ void vaachas_mul_mat_v2_flat_kernel(
 
 #pragma unroll
     for (int r = 0; r < ROWS; ++r) {
-        acc[r] = warp_reduce_sum(acc[r]);
+        acc[r] = warp_reduce_sum<32>(acc[r]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -980,7 +994,7 @@ static __global__ void vaachas_mul_mat_v2_stage_kernel(
             *(uint2 *) (row_data[r] + off) = __ldg((const uint2 *) (src + off));
         }
     }
-    __syncwarp();
+    ggml_cuda_syncwarp();
 
     float cmin[ROWS][NPLANES], cstep[ROWS][NPLANES];
 #pragma unroll
@@ -1098,7 +1112,7 @@ static __global__ void vaachas_mul_mat_v2_stage_kernel(
 
 #pragma unroll
     for (int r = 0; r < ROWS; ++r) {
-        acc[r] = warp_reduce_sum(acc[r]);
+        acc[r] = warp_reduce_sum<32>(acc[r]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -1514,7 +1528,7 @@ static __global__ void __launch_bounds__(128, 4) vaachas_mul_mat_v2_bal_kernel(
 
 #pragma unroll
     for (int r = 0; r < ROWS; ++r) {
-        acc[r] = warp_reduce_sum(acc[r]);
+        acc[r] = warp_reduce_sum<32>(acc[r]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -1961,7 +1975,7 @@ static __global__ void vaachas_mul_mat_v2_coal_kernel(
 
 #pragma unroll
     for (int r = 0; r < ROWS; ++r) {
-        acc[r] = warp_reduce_sum(acc[r]);
+        acc[r] = warp_reduce_sum<32>(acc[r]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -2255,7 +2269,7 @@ static __global__ void vaachas_mul_mat_v2_chunk_kernel(
         acc = fmaf(coeffs[warp][u], partial, acc);
     }
 
-    acc = warp_reduce_sum(acc);
+    acc = warp_reduce_sum<32>(acc);
     if (lane == 0) {
         dst[row] = acc;
     }
@@ -2553,8 +2567,8 @@ static __global__ void __launch_bounds__(128, 2) vq4g128_v2_rowpair_kernel(
 
 #pragma unroll
     for (int t = 0; t < TOK_TILE; ++t) {
-        acc0[t] = warp_reduce_sum(acc0[t]);
-        acc1[t] = warp_reduce_sum(acc1[t]);
+        acc0[t] = warp_reduce_sum<32>(acc0[t]);
+        acc1[t] = warp_reduce_sum<32>(acc1[t]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -2645,7 +2659,7 @@ static __global__ void vq4g128_v2_coal_pair_kernel(
 
 #pragma unroll
     for (int t = 0; t < TOK_TILE; ++t) {
-        acc[t] = warp_reduce_sum(acc[t]);
+        acc[t] = warp_reduce_sum<32>(acc[t]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -2733,7 +2747,7 @@ static __global__ void vq4g128_v2_mul_mat_kernel(
 
 #pragma unroll
     for (int t = 0; t < TOK_TILE; ++t) {
-        acc[t] = warp_reduce_sum(acc[t]);
+        acc[t] = warp_reduce_sum<32>(acc[t]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -2862,7 +2876,7 @@ static __global__ void __launch_bounds__(128, 2) vaachas_mul_mat_v2_batch_dp4a_k
 
 #pragma unroll
     for (int t = 0; t < TOK; ++t) {
-        acc[t] = warp_reduce_sum(acc[t]);
+        acc[t] = warp_reduce_sum<32>(acc[t]);
     }
     if (lane == 0) {
 #pragma unroll
@@ -2986,7 +3000,7 @@ static __device__ __forceinline__ void vaachas_v2_ptdp4a_group_dot(
             for (int j = 0; j < ncols; ++j) {
                 const half2 ds = *((const half2 *) (ycol[j] + ngroups*GROUP) + g*SUBS + sub);
                 const float d = __low2float(ds);
-                const int isum = (int) __half_as_short(__high2half(ds));
+                const int isum = vaachas_v2_i16_bits_from_half(__high2half(ds));
 #pragma unroll
                 for (int p = 0; p < NPLANES; ++p) {
                     result[j] = fmaf(cf[p]*d, (float) (sumi[j][p] - isum), result[j]);
@@ -3104,7 +3118,7 @@ static __device__ __forceinline__ void vaachas_v2_ptdp4a_group_dot_r2(
             for (int j = 0; j < ncols; ++j) {
                 const half2 ds = __ldg((const half2 *) (ycol[j] + ngroups*GROUP + (g*SUBS + sub)*(int) sizeof(half2)));
                 const float d = __low2float(ds);
-                const int isum = (int) __half_as_short(__high2half(ds));
+                const int isum = vaachas_v2_i16_bits_from_half(__high2half(ds));
 #pragma unroll
                 for (int i = 0; i < 2; ++i) {
 #pragma unroll
@@ -3214,7 +3228,7 @@ static __device__ __forceinline__ void vaachas_v2_ptdp4a_group_dot_r2p(
             for (int j = 0; j < ncols; ++j) {
                 const half2 ds = __ldg((const half2 *) (ycol[j] + ngroups*GROUP + (g*SUBS + sub)*(int) sizeof(half2)));
                 const float d = __low2float(ds);
-                const int isum = (int) __half_as_short(__high2half(ds));
+                const int isum = vaachas_v2_i16_bits_from_half(__high2half(ds));
 #pragma unroll
                 for (int i = 0; i < 2; ++i) {
                     result[j][i] = fmaf(cf[i]*d, (float) (sumi[j][i] - isum), result[j][i]);
@@ -4600,7 +4614,7 @@ static __global__ void __launch_bounds__(128, 1) vaachas_mul_mat_v2_batch_coal_k
     for (int r = 0; r < ROWS; ++r) {
 #pragma unroll
         for (int t = 0; t < TOK; ++t) {
-            acc[r][t] = warp_reduce_sum(acc[r][t]);
+            acc[r][t] = warp_reduce_sum<32>(acc[r][t]);
         }
     }
     if (lane == 0) {
@@ -4788,7 +4802,7 @@ static __global__ void vaachas_mul_mat_v2_batch_chunk_dp4a_kernel(
 
 #pragma unroll
     for (int t = 0; t < TOK; ++t) {
-        acc[t] = warp_reduce_sum(acc[t]);
+        acc[t] = warp_reduce_sum<32>(acc[t]);
     }
     if (lane == 0) {
 #pragma unroll
