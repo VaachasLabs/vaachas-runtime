@@ -7957,8 +7957,8 @@ static bool ggml_vk_vaachas_dp4a_disabled() {
 }
 
 static bool ggml_vk_vaachas_integer_dot_usable(const vk_device & device) {
-    return device->integer_dot_signed ||
-           (device->integer_dot_product_supported && device->properties.deviceType == vk::PhysicalDeviceType::eCpu);
+    return device->integer_dot_product_supported &&
+           (device->integer_dot_signed || device->properties.deviceType == vk::PhysicalDeviceType::eCpu);
 }
 
 static bool ggml_vk_vaachas_can_use_mmvq(const vk_device & device, const ggml_tensor * dst) {
