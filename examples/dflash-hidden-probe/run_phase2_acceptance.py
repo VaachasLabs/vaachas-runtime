@@ -208,8 +208,11 @@ def build_server_cmd(args, binary, target_model, target_ngl, draft_model, port):
             "--model-draft", str(draft_model),
             "--spec-type", "draft-dflash2",
             "--spec-draft-n-max", str(args.spec_draft_n_max),
+            "--spec-draft-n-ubatch", str(args.spec_draft_n_ubatch),
+            "--spec-draft-p-min", str(args.spec_draft_p_min),
             "--spec-draft-ngl", str(args.draft_ngl),
             "--spec-draft-sampling", "greedy",
+            "--spec-draft-backend-sampling",
         ])
     return cmd
 
@@ -247,6 +250,8 @@ def run_arm(args, arm, prompts, output_dir):
         "command": cmd,
         "status": "running",
     }
+
+    result["memory_pre_launch"] = query_memory(-1)
 
     with open(log_path, "w", encoding="utf-8", newline="\n") as log:
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
@@ -413,14 +418,16 @@ def main():
     parser.add_argument("--arms", default="all", help="comma-separated exact arm names, or all")
     parser.add_argument("--n-predict", type=int, default=128)
     parser.add_argument("--warmup-predict", type=int, default=16)
-    parser.add_argument("--ctx", type=int, default=8192)
-    parser.add_argument("--batch", type=int, default=512)
+    parser.add_argument("--ctx", type=int, default=32768)
+    parser.add_argument("--batch", type=int, default=2048)
     parser.add_argument("--ubatch", type=int, default=512)
     parser.add_argument("--threads", type=int, default=32)
     parser.add_argument("--test-ngl", type=int, default=999)
-    parser.add_argument("--reference-ngl", type=int, default=16)
+    parser.add_argument("--reference-ngl", type=int, default=8)
     parser.add_argument("--draft-ngl", type=int, default=999)
     parser.add_argument("--spec-draft-n-max", type=int, default=15)
+    parser.add_argument("--spec-draft-n-ubatch", type=int, default=512)
+    parser.add_argument("--spec-draft-p-min", type=float, default=0.0)
     parser.add_argument("--flash-attention", default="on")
     parser.add_argument("--base-port", type=int, default=18440)
     parser.add_argument("--startup-timeout", type=int, default=1800)
@@ -453,6 +460,8 @@ def main():
             "reference_ngl": args.reference_ngl,
             "draft_ngl": args.draft_ngl,
             "spec_draft_n_max": args.spec_draft_n_max,
+            "spec_draft_n_ubatch": args.spec_draft_n_ubatch,
+            "spec_draft_p_min": args.spec_draft_p_min,
             "flash_attention": args.flash_attention,
             "sampling": "greedy target, greedy draft, temperature 0, top_k 1, seed 42",
         },
@@ -478,6 +487,7 @@ def main():
                 "failed_requests": x.get("failed_requests"),
                 "accounting_mismatches": x.get("accounting_mismatches"),
                 "error": x.get("error"),
+                "memory_pre_launch": x.get("memory_pre_launch"),
                 "memory_post_load": x.get("memory_post_load"),
                 "memory_post_warmup": x.get("memory_post_warmup"),
                 "memory_final": x.get("memory_final"),

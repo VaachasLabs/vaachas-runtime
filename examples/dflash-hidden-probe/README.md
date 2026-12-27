@@ -94,7 +94,7 @@ The primary gate statistic is aggregate cosine at the late extraction layers, es
 
 ## Phase 2 acceptance harness
 
-`run_phase2_acceptance.py` is a server-based count measurement. It does not modify speculative decoding and it does not produce performance evidence. Each arm starts one `llama-server` with one slot, greedy target sampling, greedy DFlash2 draft sampling, `--spec-draft-n-max 15`, flash attention enabled, and prompt caching disabled for each request. A short warmup request allocates server compute buffers and is excluded from all reported counters.
+`run_phase2_acceptance.py` is a server-based count measurement. It does not modify speculative decoding and it does not produce performance evidence. Each arm starts one `llama-server` with one slot, greedy target sampling, greedy DFlash2 draft sampling with backend sampling enabled, `--spec-draft-n-max 15`, `--spec-draft-n-ubatch 512`, `--spec-draft-p-min 0`, flash attention enabled, and prompt caching disabled for each request. The default context is 32768 tokens and the default logical/physical batch shape is 2048/512, matching the shape of the upstream server example. A short warmup request allocates server compute buffers and is excluded from all reported counters.
 
 The measured prompts are the same five fixed chat-template prompt files used in Phase 1. Requests use `temperature=0`, `top_k=1`, seed 42, `n_predict=128`, `cache_prompt=false`, `add_special=true`, and `parse_special=true`. The harness diffs the exact cumulative `/metrics` counters around each completion:
 
@@ -117,7 +117,7 @@ vaachas-target-q8-draft
 vaachas-target-only-memory
 ```
 
-The BF16 target reference uses upstream `llama-server`; Vaachas arms use the fork's `llama-server`. The target-only arm loads no draft and measures no prompts. It exists only to quantify target-only memory under the same context/batch settings. The harness records process and whole-GPU memory after load, after warmup, and at the end. These are memory facts for the measured process configuration, not performance claims.
+The BF16 target reference uses upstream `llama-server`; Vaachas arms use the fork's `llama-server`. The target-only arm loads no draft and measures no prompts. It exists only to quantify target-only memory under the same context/batch settings. The harness records process and whole-GPU memory before launch, after load, after warmup, and at the end. These are memory facts for the measured process configuration, not performance claims.
 
 Example, with paths adjusted for the measurement machine:
 
@@ -132,15 +132,15 @@ python examples/dflash-hidden-probe/run_phase2_acceptance.py \
   --prompt-dir examples/dflash-hidden-probe/prompts \
   --output-dir /path/to/phase2-results \
   --test-ngl 999 \
-  --reference-ngl 16 \
+  --reference-ngl 8 \
   --draft-ngl 999 \
-  --ctx 8192 \
-  --batch 512 \
+  --ctx 32768 \
+  --batch 2048 \
   --ubatch 512 \
   --threads 32
 ```
 
-Use `--arms` and `--prompts` for smaller mechanical smoke runs. The reference target's partial layer offload is an operational memory setting imposed by a 24 GB card. It is recorded exactly and is not a semantic part of the acceptance comparison.
+Use `--arms` and `--prompts` for smaller mechanical smoke runs. The reference target's partial layer offload is an operational memory setting imposed by a 24 GB card; the BF16 reference plus a BF16 draft cannot use the Phase 1 `--reference-ngl 16` layout within that VRAM budget. Device placement is recorded exactly and is not a semantic part of the acceptance comparison.
 
 ## Non-GPU validation performed
 
