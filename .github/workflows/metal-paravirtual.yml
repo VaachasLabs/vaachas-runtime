@@ -276,7 +276,7 @@ jobs:
           set -euo pipefail
           mkdir -p metal-ci-logs synthetic-probe
           python3 -m venv synthetic-probe/venv
-          synthetic-probe/venv/bin/python -m pip install numpy==2.2.6 > metal-ci-logs/synthetic-pip.log 2>&1
+          synthetic-probe/venv/bin/python -m pip install numpy==2.5.5 pyyaml==6.0.5 > metal-ci-logs/synthetic-pip.log 2>&1
           synthetic-probe/venv/bin/python scripts/vaachas-synthetic-probe.py synthetic-probe/vaachas-synthetic.gguf --vocab-size 64 --layers 1 2>&1 | tee metal-ci-logs/synthetic-generate.log
           shasum -a 256 synthetic-probe/vaachas-synthetic.gguf 2>&1 | tee metal-ci-logs/synthetic-sha256.txt
           set +e
