@@ -1,0 +1,59 @@
+{
+  "format_version": 1,
+  "rounds": {
+    "dflash-q8-r0": {
+      "status": "ok",
+      "spec_enabled": true,
+      "error": null,
+      "measurement_summary": {
+        "wall_seconds": 135.70636157994159,
+        "requests": 12,
+        "predicted_tokens": 6144,
+        "prompt_tokens": 3304,
+        "output_tokens_per_second": 45.274222434890845,
+        "output_plus_prompt_tokens_per_second": 69.62090715573709,
+        "latency_seconds_mean": 92.142224082277,
+        "latency_seconds_p50": 90.51973846857436,
+        "latency_seconds_max": 135.7003557831049
+      },
+      "speculative_rates": {
+        "accept_rate": 0.5356905342496121,
+        "accept_len": 4.732046332046332
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 16816,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 16806,
+        "compute_apps": [
+          {
+            "pid": 20126,
+            "used_mib": 16806
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 17192,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 17182,
+        "compute_apps": [
+          {
+            "pid": 20126,
+            "used_mib": 17182
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 17246,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 17236,
+        "compute_apps": [
+          {
+            "pid": 20126,
+            "used_mib": 17236
+          }
+        ]
+      }
+    }
+  },
+  "adjacent_pairs": []
+}
