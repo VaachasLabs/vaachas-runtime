@@ -1,0 +1,86 @@
+name: metal-paravirtual
+
+on:
+  push:
+    branches:
+      - cross-arch
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: metal-paravirtual-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  metal-paravirtual:
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Capture host and Metal toolchain inventory
+        run: |
+          set -euo pipefail
+          mkdir -p metal-ci-logs
+          {
+            echo '== uname =='
+            uname -a
+            echo '== sw_vers =='
+            sw_vers
+            echo '== xcodebuild =='
+            xcodebuild -version || true
+            echo '== metal compiler =='
+            xcrun -sdk macosx metal -version 2>&1 || true
+            echo '== hardware =='
+            sysctl -n machdep.cpu.brand_string 2>/dev/null || true
+            sysctl -n hw.memsize 2>/dev/null || true
+            sysctl -n hw.ncpu 2>/dev/null || true
+            echo '== displays =='
+            system_profiler SPDisplaysDataType 2>&1 || true
+          } 2>&1 | tee metal-ci-logs/host-inventory.txt
+
+      - name: Configure Metal build
+        run: |
+          cmake -S . -B build-ci \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_TESTS=ON \
+            -DGGML_METAL=ON \
+            -DGGML_METAL_EMBED_LIBRARY=OFF \
+            -DGGML_METAL_SHADER_DEBUG=ON
+
+      - name: Build backend operator harness
+        run: |
+          set -euo pipefail
+          mkdir -p metal-ci-logs
+          cmake --build build-ci -j3 --target test-backend-ops 2>&1 | tee metal-ci-logs/build.log
+          ls -l build-ci/bin/default.metallib build-ci/bin/test-backend-ops 2>&1 | tee metal-ci-logs/build-artifacts.txt
+
+      - name: Capture Metal runtime device inventory
+        run: |
+          set -uo pipefail
+          mkdir -p metal-ci-logs
+          ./build-ci/bin/test-backend-ops support -b MTL0 -o MUL_MAT -p 'type_a=q4_0' > metal-ci-logs/runtime-inventory.log 2>&1
+          rc=$?
+          echo "$rc" > metal-ci-logs/runtime-inventory.rc
+          cat metal-ci-logs/runtime-inventory.log
+          exit 0
+
+      - name: Baseline q4_0 Metal operator smoke
+        run: |
+          set -uo pipefail
+          mkdir -p metal-ci-logs
+          ./build-ci/bin/test-backend-ops test -b MTL0 -o MUL_MAT -p 'type_a=q4_0' > metal-ci-logs/baseline-q4_0-mulmat.log 2>&1
+          rc=$?
+          echo "$rc" > metal-ci-logs/baseline-q4_0-mulmat.rc
+          cat metal-ci-logs/baseline-q4_0-mulmat.log
+          exit 0
+
+      - name: Upload paravirtual Metal evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: metal-paravirtual-evidence
+          path: metal-ci-logs/
+          if-no-files-found: error
