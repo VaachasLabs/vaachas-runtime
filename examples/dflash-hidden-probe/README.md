@@ -94,7 +94,7 @@ The primary gate statistic is aggregate cosine at the late extraction layers, es
 
 ## Phase 2 acceptance harness
 
-`run_phase2_acceptance.py` is a server-based count measurement. It does not modify speculative decoding and it does not produce performance evidence. Each arm starts one `llama-server` with one slot, greedy target sampling, greedy DFlash2 draft sampling with backend sampling enabled, `--spec-draft-n-max 15`, `--spec-draft-n-ubatch 512`, `--spec-draft-p-min 0`, flash attention enabled, server RAM prompt caching disabled with `--cache-ram 0`, and per-request slot reuse disabled with `cache_prompt=false`. The default context is 32768 tokens and the default logical/physical batch shape is 2048/512, matching the shape of the upstream server example. A short warmup request allocates server compute buffers and is excluded from all reported counters.
+`run_phase2_acceptance.py` is a server-based count measurement. It does not modify speculative decoding and it does not produce performance evidence. Each arm starts one `llama-server` with one slot, greedy target sampling, greedy DFlash2 draft sampling with backend sampling enabled, `--spec-draft-n-max 15`, `--spec-draft-n-ubatch 512`, `--spec-draft-p-min 0`, flash attention enabled, server RAM prompt caching disabled with `--cache-ram 0`, and per-request slot reuse disabled with `cache_prompt=false`. The default context is 32768 tokens and the default logical/physical batch shape is 2048/512, matching the shape of the upstream server example. A warmup request uses the first fixed measurement prompt with a short generation limit; it allocates workload-shaped server compute buffers and is excluded from all reported counters.
 
 The measured prompts are the same five fixed chat-template prompt files used in Phase 1. Requests use `temperature=0`, `top_k=1`, seed 42, `n_predict=512` by default, `cache_prompt=false`, `add_special=true`, and `parse_special=true`. The 512-token default matches the generation length of the upstream DFlash server example. The harness diffs the exact cumulative `/metrics` counters around each completion:
 
@@ -117,7 +117,7 @@ vaachas-target-q8-draft
 vaachas-target-only-memory
 ```
 
-The BF16 target reference uses upstream `llama-server`; Vaachas arms use the fork's `llama-server`. The target-only arm loads no draft and measures no prompts. It exists only to quantify target-only memory under the same context/batch settings. The harness records process and whole-GPU memory before launch, after load, after warmup, and at the end. These are memory facts for the measured process configuration, not performance claims.
+The BF16 target reference uses upstream `llama-server`; Vaachas arms use the fork's `llama-server`. The target-only arm loads no draft but still runs the same prompts. It provides a target-only memory baseline under the same context/batch settings and a greedy-output baseline for offline comparison; no acceptance counters are expected from it. The harness records process and whole-GPU memory before launch, after load, after warmup, and at the end. These are memory facts for the measured process configuration, not performance claims.
 
 Example, with paths adjusted for the measurement machine:
 

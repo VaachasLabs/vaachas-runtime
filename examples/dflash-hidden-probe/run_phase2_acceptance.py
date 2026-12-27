@@ -285,8 +285,10 @@ def run_arm(args, arm, prompts, output_dir):
             wait_for_server(proc, base_url, args.startup_timeout)
             result["memory_post_load"] = query_memory(proc.pid)
 
-            warmup = post_completion(base_url, WARMUP_PROMPT, args.warmup_predict, args.request_timeout)
+            warmup_prompt = prompts[0]["text"] if prompts else WARMUP_PROMPT
+            warmup = post_completion(base_url, warmup_prompt, args.warmup_predict, args.request_timeout)
             warmup.pop("body", None)
+            warmup["prompt_name"] = prompts[0]["name"] if prompts else "short-fixed"
             result["warmup"] = warmup
             if warmup.get("http_status") != 200:
                 raise RuntimeError(f"warmup completion failed: {warmup}")
@@ -321,14 +323,15 @@ def run_arm(args, arm, prompts, output_dir):
                     body = response.get("body")
                     if body is not None:
                         timings = body.get("timings") or {}
-                        entry["accounting_check"] = {
-                            "response_draft_n": timings.get("draft_n"),
-                            "response_draft_n_accepted": timings.get("draft_n_accepted"),
-                            "metrics_draft_tokens": diff["draft_tokens"],
-                            "metrics_accepted_tokens": diff["accepted_tokens"],
-                        }
-                        if timings.get("draft_n") != diff["draft_tokens"] or timings.get("draft_n_accepted") != diff["accepted_tokens"]:
-                            entry["accounting_mismatch"] = True
+                        if arm.get("draft_model"):
+                            entry["accounting_check"] = {
+                                "response_draft_n": timings.get("draft_n"),
+                                "response_draft_n_accepted": timings.get("draft_n_accepted"),
+                                "metrics_draft_tokens": diff["draft_tokens"],
+                                "metrics_accepted_tokens": diff["accepted_tokens"],
+                            }
+                            if timings.get("draft_n") != diff["draft_tokens"] or timings.get("draft_n_accepted") != diff["accepted_tokens"]:
+                                entry["accounting_mismatch"] = True
                         entry["output_sanity"] = output_sanity(body)
                         entry["response"] = body
                     if response.get("http_status") != 200:
@@ -347,10 +350,11 @@ def run_arm(args, arm, prompts, output_dir):
                     raise RuntimeError(f"{result['output_sanity_suspects']} responses had degenerate-output sanity flags")
                 if result["failed_requests"]:
                     raise RuntimeError(f"{result['failed_requests']} measured requests failed")
-                if result["accounting_mismatches"]:
-                    raise RuntimeError(f"{result['accounting_mismatches']} responses had draft accounting mismatches")
-                if totals["draft_tokens"] <= 0 or totals["verification_steps"] <= 0:
-                    raise RuntimeError("no speculative draft tokens or verification steps were counted")
+                if arm.get("draft_model"):
+                    if result["accounting_mismatches"]:
+                        raise RuntimeError(f"{result['accounting_mismatches']} responses had draft accounting mismatches")
+                    if totals["draft_tokens"] <= 0 or totals["verification_steps"] <= 0:
+                        raise RuntimeError("no speculative draft tokens or verification steps were counted")
 
             result["memory_final"] = query_memory(proc.pid)
             result["metrics_final"] = get_metrics(base_url)
@@ -421,12 +425,12 @@ def arm_definitions(args):
         },
         {
             "name": "vaachas-target-only-memory",
-            "purpose": "target-only memory baseline; no measured prompts",
+            "purpose": "target-only memory and greedy-output baseline",
             "tree": "test",
             "target_model": test_target,
             "target_ngl": args.test_ngl,
             "draft_model": None,
-            "measure_prompts": False,
+            "measure_prompts": True,
             "port_offset": 4,
         },
     ]
