@@ -1310,6 +1310,7 @@ ggml_metal_pipeline_with_params ggml_metal_library_get_pipeline_mul_mv(ggml_meta
             {
                 nsg = 4;
                 nr0 = 1;
+                smem = GGML_PAD(32*nsg*sizeof(float), 16);
             } break;
         default:
             {

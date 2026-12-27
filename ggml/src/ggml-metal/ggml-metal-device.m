@@ -1550,10 +1550,6 @@ static bool ggml_metal_supports_mul_mat_op(
         const struct ggml_tensor * op,
         bool src0_f16_has_mv,
         bool mm_path) {
-    if (!has_simdgroup_reduction) {
-        return false;
-    }
-
     if (ggml_metal_type_is_vaachas_v2(op->src[0]->type)) {
         return ggml_metal_vaachas_v2_enabled() &&
                op->src[1]->type == GGML_TYPE_F32 &&
@@ -1562,6 +1558,10 @@ static bool ggml_metal_supports_mul_mat_op(
                ggml_is_contiguous_rows(op->src[0]) &&
                ggml_is_contiguous_rows(op->src[1]) &&
                op->src[0]->ne[0] == ggml_blck_size(op->src[0]->type);
+    }
+
+    if (!has_simdgroup_reduction) {
+        return false;
     }
 
     if (op->src[0]->type == GGML_TYPE_F8_E4M3) {

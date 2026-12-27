@@ -143,6 +143,7 @@ static inline void kernel_mul_mv_vt_impl(
         device const char * src0,
         device const char * src1,
         device       char * dst,
+        threadgroup float * reduction,
         uint3  tgpig,
         ushort tiisg,
         ushort sgitg) {
@@ -168,11 +169,20 @@ static inline void kernel_mul_mv_vt_impl(
         }
     }
 
-    const float tot = simd_sum(sumf);
+    const int lane0 = sgitg*N_SIMDWIDTH;
+    reduction[lane0 + tiisg] = sumf;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    for (int stride = N_SIMDWIDTH/2; stride > 0; stride >>= 1) {
+        if (tiisg < stride) {
+            reduction[lane0 + tiisg] += reduction[lane0 + tiisg + stride];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
 
     if (tiisg == 0 && r0 < args.ne01) {
         device float * dst_f32 = (device float *) dst + (uint64_t)im*args.ne0*args.ne1 + (uint64_t)r1*args.ne0;
-        dst_f32[r0] = tot;
+        dst_f32[r0] = reduction[lane0];
     }
 }
 
@@ -182,6 +192,7 @@ static inline void kernel_mul_mv_vq4_impl(
         device const char * src0,
         device const char * src1,
         device       char * dst,
+        threadgroup float * reduction,
         uint3  tgpig,
         ushort tiisg,
         ushort sgitg) {
@@ -207,11 +218,20 @@ static inline void kernel_mul_mv_vq4_impl(
         }
     }
 
-    const float tot = simd_sum(sumf);
+    const int lane0 = sgitg*N_SIMDWIDTH;
+    reduction[lane0 + tiisg] = sumf;
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    for (int stride = N_SIMDWIDTH/2; stride > 0; stride >>= 1) {
+        if (tiisg < stride) {
+            reduction[lane0 + tiisg] += reduction[lane0 + tiisg + stride];
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
 
     if (tiisg == 0 && r0 < args.ne01) {
         device float * dst_f32 = (device float *) dst + (uint64_t)im*args.ne0*args.ne1 + (uint64_t)r1*args.ne0;
-        dst_f32[r0] = tot;
+        dst_f32[r0] = reduction[lane0];
     }
 }
 
@@ -222,10 +242,11 @@ static inline void kernel_mul_mv_vq4_impl(
             device const char * src0, \
             device const char * src1, \
             device       char * dst, \
+            threadgroup float * reduction [[threadgroup(0)]], \
             uint3  tgpig[[threadgroup_position_in_grid]], \
             ushort tiisg[[thread_index_in_simdgroup]], \
             ushort sgitg[[simdgroup_index_in_threadgroup]]) { \
-        kernel_mul_mv_vt_impl<NPLANES, QB, QHB, COEFF_BYTES, NGROUPS>(args, src0, src1, dst, tgpig, tiisg, sgitg); \
+        kernel_mul_mv_vt_impl<NPLANES, QB, QHB, COEFF_BYTES, NGROUPS>(args, src0, src1, dst, reduction, tgpig, tiisg, sgitg); \
     }
 
 VAACHAS_V2_MV_VT_INSTANCE(vt3w6656v2,  3, VT3_V2_QB, VT3_V2_QH_GROUP_BYTES, VT3_V2_COEFF_BYTES, 4*VT3W6656_V2_NSUPERBLOCKS)
@@ -239,10 +260,11 @@ kernel void kernel_mul_mv_vq4g128v2_f32(
         device const char * src0,
         device const char * src1,
         device       char * dst,
+        threadgroup float * reduction [[threadgroup(0)]],
         uint3  tgpig[[threadgroup_position_in_grid]],
         ushort tiisg[[thread_index_in_simdgroup]],
         ushort sgitg[[simdgroup_index_in_threadgroup]]) {
-    kernel_mul_mv_vq4_impl<VQ4G128_V2_NGROUPS>(args, src0, src1, dst, tgpig, tiisg, sgitg);
+    kernel_mul_mv_vq4_impl<VQ4G128_V2_NGROUPS>(args, src0, src1, dst, reduction, tgpig, tiisg, sgitg);
 }
 
 template<int NPLANES, int QB, int QHB, int COEFF_BYTES>

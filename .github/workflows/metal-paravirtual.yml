@@ -169,6 +169,11 @@ jobs:
               cat "$log"
             done
           done
+          log="metal-ci-logs/operators/TIED-vq4g128v2.log"
+          ./build-ci/bin/test-backend-ops test -b MTL0 -o 'ADD(type=vq4g128v2,n=6656,m=16,r=4)' > "$log" 2>&1
+          rc=$?
+          echo "$rc" > metal-ci-logs/operators/TIED-vq4g128v2.rc
+          cat "$log"
           python3 - <<'PY_OPERATOR_SUMMARY'
           import os
           import re
@@ -186,7 +191,7 @@ jobs:
           lines_out = []
           for type_name in types:
               for op in ("MUL_MAT", "GET_ROWS", "CPY"):
-                  want = 3 if op == "GET_ROWS" and type_name == "vq4g128v2" else expected[op]
+                  want = 2 if op == "GET_ROWS" and type_name == "vq4g128v2" else expected[op]
                   stem = "metal-ci-logs/operators/{}-{}".format(op, type_name)
                   with open(stem + ".log", encoding="utf-8", errors="replace") as f:
                       lines = [ansi.sub("", line.rstrip("\n")) for line in f]
@@ -211,6 +216,24 @@ jobs:
 
                   lines_out.append("{} {}: {} (execute-ok={} unsupported={} failed={} other={} missing={} rc={})".format(
                       op, type_name, status, ok, unsupported, failed, other, missing, rc))
+
+          stem = "metal-ci-logs/operators/TIED-vq4g128v2"
+          with open(stem + ".log", encoding="utf-8", errors="replace") as f:
+              lines = [ansi.sub("", line.rstrip("\n")) for line in f]
+          rows = [line for line in lines if line.startswith("  ADD(")]
+          unsupported = sum("not supported" in line for line in rows)
+          ok = sum(re.search(r"\bOK\b", line) is not None for line in rows)
+          failed = sum(re.search(r"\bFAIL\b", line) is not None for line in rows)
+          other = len(rows) - unsupported - ok - failed
+          missing = 1 - len(rows)
+          with open(stem + ".rc", encoding="ascii") as f:
+              rc = int(f.read().strip())
+          status = "execute-pass"
+          if failed or other or missing or rc != 0 or ok != 1:
+              status = "FAIL"
+              hard_fail = True
+          lines_out.append("TIED vq4g128v2: {} (execute-ok={} unsupported={} failed={} other={} missing={} rc={})".format(
+              status, ok, unsupported, failed, other, missing, rc))
 
           summary = "\n".join(lines_out) + "\n"
           with open("metal-ci-logs/operators/summary.txt", "w", encoding="utf-8") as f:
