@@ -1,0 +1,5 @@
+*.cpp text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+CMakeLists.txt text eol=lf
+prompts/*.txt text eol=lf
