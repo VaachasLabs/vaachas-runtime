@@ -281,7 +281,7 @@ jobs:
           set +e
           ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > metal-ci-logs/synthetic-cpu.out 2> metal-ci-logs/synthetic-cpu.err
           echo "$?" > metal-ci-logs/synthetic-cpu.rc
-          ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 1 -n 8 '<t002><t003><t004>' > metal-ci-logs/synthetic-metal.out 2> metal-ci-logs/synthetic-metal.err
+          GGML_SCHED_DEBUG=2 ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 1 -n 8 '<t002><t003><t004>' > metal-ci-logs/synthetic-metal.out 2> metal-ci-logs/synthetic-metal.err
           echo "$?" > metal-ci-logs/synthetic-metal.rc
           set -e
           cat metal-ci-logs/synthetic-cpu.rc metal-ci-logs/synthetic-metal.rc
