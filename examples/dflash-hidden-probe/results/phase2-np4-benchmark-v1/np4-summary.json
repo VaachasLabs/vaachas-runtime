@@ -1,0 +1,237 @@
+{
+  "format_version": 1,
+  "rounds": {
+    "dense-r0": {
+      "status": "ok",
+      "spec_enabled": false,
+      "error": null,
+      "measurement_summary": {
+        "wall_seconds": 33.672625966137275,
+        "requests": 12,
+        "predicted_tokens": 6144,
+        "prompt_tokens": 3304,
+        "output_tokens_per_second": 182.46275197481438,
+        "output_plus_prompt_tokens_per_second": 280.5839975029372,
+        "latency_seconds_mean": 22.541202260938007,
+        "latency_seconds_p50": 22.67424883809872,
+        "latency_seconds_max": 33.666938710957766
+      },
+      "speculative_rates": {
+        "accept_rate": null,
+        "accept_len": null
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 13280,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13270,
+        "compute_apps": [
+          {
+            "pid": 19552,
+            "used_mib": 13270
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 13618,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13608,
+        "compute_apps": [
+          {
+            "pid": 19552,
+            "used_mib": 13608
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 13618,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13608,
+        "compute_apps": [
+          {
+            "pid": 19552,
+            "used_mib": 13608
+          }
+        ]
+      }
+    },
+    "dflash-q8-r1": {
+      "status": "ok",
+      "spec_enabled": true,
+      "error": null,
+      "measurement_summary": {
+        "wall_seconds": 76.40705220680684,
+        "requests": 12,
+        "predicted_tokens": 6144,
+        "prompt_tokens": 3304,
+        "output_tokens_per_second": 80.41142568058204,
+        "output_plus_prompt_tokens_per_second": 123.65350745933253,
+        "latency_seconds_mean": 44.73587676923489,
+        "latency_seconds_p50": 40.85227939800825,
+        "latency_seconds_max": 76.39324286184274
+      },
+      "speculative_rates": {
+        "accept_rate": 0.3529735304228257,
+        "accept_len": 6.1546184738955825
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 16816,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 16806,
+        "compute_apps": [
+          {
+            "pid": 19662,
+            "used_mib": 16806
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 17234,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 17224,
+        "compute_apps": [
+          {
+            "pid": 19662,
+            "used_mib": 17224
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 17344,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 17334,
+        "compute_apps": [
+          {
+            "pid": 19662,
+            "used_mib": 17334
+          }
+        ]
+      }
+    },
+    "dflash-q8-r2": {
+      "status": "ok",
+      "spec_enabled": true,
+      "error": null,
+      "measurement_summary": {
+        "wall_seconds": 75.51387508609332,
+        "requests": 12,
+        "predicted_tokens": 6144,
+        "prompt_tokens": 3304,
+        "output_tokens_per_second": 81.36253096527267,
+        "output_plus_prompt_tokens_per_second": 125.11607951821226,
+        "latency_seconds_mean": 44.883653519015446,
+        "latency_seconds_p50": 44.885663327528164,
+        "latency_seconds_max": 75.50791455083527
+      },
+      "speculative_rates": {
+        "accept_rate": 0.3450879913694289,
+        "accept_len": 6.067326732673267
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 16816,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 16806,
+        "compute_apps": [
+          {
+            "pid": 19793,
+            "used_mib": 16806
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 17254,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 17244,
+        "compute_apps": [
+          {
+            "pid": 19793,
+            "used_mib": 17244
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 17364,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 17354,
+        "compute_apps": [
+          {
+            "pid": 19793,
+            "used_mib": 17354
+          }
+        ]
+      }
+    },
+    "dense-r3": {
+      "status": "ok",
+      "spec_enabled": false,
+      "error": null,
+      "measurement_summary": {
+        "wall_seconds": 34.143203031038865,
+        "requests": 12,
+        "predicted_tokens": 6144,
+        "prompt_tokens": 3304,
+        "output_tokens_per_second": 179.94796781118103,
+        "output_plus_prompt_tokens_per_second": 276.7168619596416,
+        "latency_seconds_mean": 22.958275776453473,
+        "latency_seconds_p50": 23.05581277643796,
+        "latency_seconds_max": 34.137425927910954
+      },
+      "speculative_rates": {
+        "accept_rate": null,
+        "accept_len": null
+      },
+      "memory_post_load": {
+        "gpu_used_mib": 13280,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13270,
+        "compute_apps": [
+          {
+            "pid": 19928,
+            "used_mib": 13270
+          }
+        ]
+      },
+      "memory_post_warmup": {
+        "gpu_used_mib": 13618,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13608,
+        "compute_apps": [
+          {
+            "pid": 19928,
+            "used_mib": 13608
+          }
+        ]
+      },
+      "memory_final": {
+        "gpu_used_mib": 13618,
+        "gpu_total_mib": 24564,
+        "server_process_used_mib": 13608,
+        "compute_apps": [
+          {
+            "pid": 19928,
+            "used_mib": 13608
+          }
+        ]
+      }
+    }
+  },
+  "adjacent_pairs": [
+    {
+      "dense_round": "dense-r0",
+      "spec_round": "dflash-q8-r1",
+      "dense_wall_seconds": 33.672625966137275,
+      "spec_wall_seconds": 76.40705220680684,
+      "wall_speedup_dense_over_spec": 0.44070049810320383,
+      "dense_output_tokens_per_second": 182.46275197481438,
+      "spec_output_tokens_per_second": 80.41142568058204
+    },
+    {
+      "dense_round": "dense-r3",
+      "spec_round": "dflash-q8-r2",
+      "dense_wall_seconds": 34.143203031038865,
+      "spec_wall_seconds": 75.51387508609332,
+      "wall_speedup_dense_over_spec": 0.4521447613714992,
+      "dense_output_tokens_per_second": 179.94796781118103,
+      "spec_output_tokens_per_second": 81.36253096527267
+    }
+  ]
+}
