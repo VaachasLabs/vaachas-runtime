@@ -311,8 +311,8 @@ jobs:
               sys.exit(1)
           if cpu_out != metal_out or len(cpu_out.strip()) <= 3:
               sys.exit(1)
-          if 'offloading 1 repeating layers to GPU' not in metal_err or 'assigned to device MTL0' not in metal_err or 'ggml_metal_free' not in metal_err:
-              print('metal repeating-layer offload markers missing from synthetic run')
+          if 'offloaded 2/2 layers to GPU' not in metal_err or 'assigned to device MTL0' not in metal_err or 'ggml_metal_free' not in metal_err:
+              print('metal full-layer offload markers missing from synthetic run')
               sys.exit(1)
           PY_SYNTH_CHECK
 
