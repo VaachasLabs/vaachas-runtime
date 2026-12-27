@@ -1,0 +1,394 @@
+{
+  "format_version": 1,
+  "created_utc": "2026-12-27T17:23:36.369282+00:00",
+  "protocol": {
+    "purpose": "Phase 1 hidden-state similarity measurement; no throughput or latency claim",
+    "layer_input_ids": [
+      2,
+      14,
+      26,
+      38,
+      50
+    ],
+    "one_fresh_context_per_prompt": true,
+    "positions": "0..n_prompt-1",
+    "add_special": true,
+    "parse_special": true,
+    "chat_scaffold": "fixed no-tools single-user Muse-Glimmer template rendering; fixed current_date; BOS added by tokenizer"
+  },
+  "runtime_options": {
+    "test_ngl": 999,
+    "reference_ngl": 0,
+    "ctx": 1024,
+    "batch": 512,
+    "ubatch": 512,
+    "threads": 32
+  },
+  "platform": {
+    "python": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+    "platform": "Linux-5.15.0-191-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "gpus": [
+      "NVIDIA GeForce RTX 4090, 610.57.04, 24564 MiB"
+    ]
+  },
+  "models": {
+    "vaachas-ternary-shipping": {
+      "path": "/root/dflash-phase2/models/vaachas/vaachas-ternary-30b.gguf",
+      "size": 13121219456,
+      "sha256": "2f7e000ce786c7af77b57aa87d467def964ab163f0cafc3ba3f49c4751f679c6",
+      "expected_sha256": "2f7e000ce786c7af77b57aa87d467def964ab163f0cafc3ba3f49c4751f679c6",
+      "expected_match": true
+    },
+    "muse-glimmer-bf16-reference-cpu": {
+      "path": "/root/dflash-phase2/models/reference/Muse-Glimmer-1.5-30B-BF16.gguf",
+      "size": 55725521120,
+      "sha256": "651f3e7ef198452db679b9c8d45f77a04dc74d8a8d60df0a569a4440044deecb",
+      "expected_sha256": "651f3e7ef198452db679b9c8d45f77a04dc74d8a8d60df0a569a4440044deecb",
+      "expected_match": true
+    }
+  },
+  "binaries": {
+    "vaachas-ternary-shipping": {
+      "path": "/root/dflash-phase2/build-runtime/bin/llama-dflash-hidden-probe",
+      "size": 58352,
+      "sha256": "572aca780ceda5c3de23d731c4d05aee1bc8d2c2961e0a6d888c7333bd3ec5f7"
+    },
+    "muse-glimmer-bf16-reference-cpu": {
+      "path": "/root/dflash-phase2/build-upstream/bin/llama-dflash-hidden-probe",
+      "size": 58352,
+      "sha256": "89d754e2984760f872d73e3cf6dd015209207c3b3444050bdc35d7952b7ee7fc"
+    }
+  },
+  "prompts": {
+    "coding": {
+      "path": "/root/dflash-phase2/runtime/examples/dflash-hidden-probe/prompts/coding.txt",
+      "size": 1392,
+      "sha256": "d0df700dd1905361105e671d78932c3733351bf823e10841cd0a8968632a2e51",
+      "bytes_crlf": 0
+    },
+    "multilingual": {
+      "path": "/root/dflash-phase2/runtime/examples/dflash-hidden-probe/prompts/multilingual.txt",
+      "size": 1403,
+      "sha256": "789f25efccee14f2fde41640e0796181be31c3db6673d845fc914d763250090e",
+      "bytes_crlf": 0
+    },
+    "prose": {
+      "path": "/root/dflash-phase2/runtime/examples/dflash-hidden-probe/prompts/prose.txt",
+      "size": 1367,
+      "sha256": "520deac5aed0a01b94ff18e0b41fbfaff2ab2ae48ddfc141575d17a3538d1d67",
+      "bytes_crlf": 0
+    },
+    "reasoning": {
+      "path": "/root/dflash-phase2/runtime/examples/dflash-hidden-probe/prompts/reasoning.txt",
+      "size": 1350,
+      "sha256": "63af7f9b6df8eb48af13921cf2c7495d42d2987c99e16af7c797b5abc3f779a2",
+      "bytes_crlf": 0
+    },
+    "tool-call": {
+      "path": "/root/dflash-phase2/runtime/examples/dflash-hidden-probe/prompts/tool-call.txt",
+      "size": 1352,
+      "sha256": "42fd5b009e31cdf886762ecdb01376b3c86169bb249bcfe657a4c6624c433fd3",
+      "bytes_crlf": 0
+    }
+  },
+  "captures": {
+    "coding": {
+      "vaachas-ternary-shipping": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping/coding.bin",
+        "state": "executed",
+        "sha256": "de938b759a12a419dfdec328a28ae6f5fe3c6c110f72adabdb371e618c55c083",
+        "size": 36209788
+      },
+      "muse-glimmer-bf16-reference-cpu": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu/coding.bin",
+        "state": "executed",
+        "sha256": "23d2d408afab021b64811018019fb7c4b2c660a4a909c6dd1139b6d591df87b7",
+        "size": 36209788
+      },
+      "comparison_json": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/comparisons/coding.json"
+    },
+    "multilingual": {
+      "vaachas-ternary-shipping": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping/multilingual.bin",
+        "state": "executed",
+        "sha256": "9499c259f7b35b2b6bed55e3ec80b564bd2c9c283946ba4a594934e3e476fff9",
+        "size": 35011672
+      },
+      "muse-glimmer-bf16-reference-cpu": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu/multilingual.bin",
+        "state": "executed",
+        "sha256": "4ada707d2d612485391eff2b68e951a5f52063172ef8921bcb8a54ae1a018843",
+        "size": 35011672
+      },
+      "comparison_json": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/comparisons/multilingual.json"
+    },
+    "prose": {
+      "vaachas-ternary-shipping": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping/prose.bin",
+        "state": "executed",
+        "sha256": "ea7642fd887781a7d13ef6d369c735d0d5689e84fad964c7b299f1948bf555f5",
+        "size": 35011672
+      },
+      "muse-glimmer-bf16-reference-cpu": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu/prose.bin",
+        "state": "executed",
+        "sha256": "9389862b9c7ddd66c46b5c0f9c4126ca1086b85c9271ba438e31d865c6d1d8d6",
+        "size": 35011672
+      },
+      "comparison_json": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/comparisons/prose.json"
+    },
+    "reasoning": {
+      "vaachas-ternary-shipping": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping/reasoning.bin",
+        "state": "executed",
+        "sha256": "23c3585813c0db62eae4baf43efab511603e17e9eef1a4e8e46ee23373933072",
+        "size": 37674152
+      },
+      "muse-glimmer-bf16-reference-cpu": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu/reasoning.bin",
+        "state": "executed",
+        "sha256": "692b5d87bf49f90235ca33dde477d67c53aa5238e019cbeeff3f5c0da86463c0",
+        "size": 37674152
+      },
+      "comparison_json": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/comparisons/reasoning.json"
+    },
+    "tool-call": {
+      "vaachas-ternary-shipping": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping/tool-call.bin",
+        "state": "executed",
+        "sha256": "2a6a4467798074fc5f254d4d5a076aea1fa3ae47d7cac7b565a9b52c7b3828f3",
+        "size": 36076664
+      },
+      "muse-glimmer-bf16-reference-cpu": {
+        "path": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu/tool-call.bin",
+        "state": "executed",
+        "sha256": "1bd7cab799a9032ddfbfea9817d273339edafcc4da70df0ec3ced0ad4b5e17c1",
+        "size": 36076664
+      },
+      "comparison_json": "/root/dflash-phase2/results/phase1-bf16-cpu-reference/comparisons/tool-call.json"
+    }
+  },
+  "commands": {
+    "coding": {
+      "vaachas-ternary-shipping": [
+        "/root/dflash-phase2/build-runtime/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/vaachas/vaachas-ternary-30b.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/vaachas-ternary-shipping.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "999",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ],
+      "muse-glimmer-bf16-reference-cpu": [
+        "/root/dflash-phase2/build-upstream/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/reference/Muse-Glimmer-1.5-30B-BF16.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/muse-glimmer-bf16-reference-cpu.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "0",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ]
+    },
+    "multilingual": {
+      "vaachas-ternary-shipping": [
+        "/root/dflash-phase2/build-runtime/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/vaachas/vaachas-ternary-30b.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/vaachas-ternary-shipping.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "999",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ],
+      "muse-glimmer-bf16-reference-cpu": [
+        "/root/dflash-phase2/build-upstream/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/reference/Muse-Glimmer-1.5-30B-BF16.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/muse-glimmer-bf16-reference-cpu.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "0",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ]
+    },
+    "prose": {
+      "vaachas-ternary-shipping": [
+        "/root/dflash-phase2/build-runtime/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/vaachas/vaachas-ternary-30b.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/vaachas-ternary-shipping.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "999",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ],
+      "muse-glimmer-bf16-reference-cpu": [
+        "/root/dflash-phase2/build-upstream/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/reference/Muse-Glimmer-1.5-30B-BF16.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/muse-glimmer-bf16-reference-cpu.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "0",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ]
+    },
+    "reasoning": {
+      "vaachas-ternary-shipping": [
+        "/root/dflash-phase2/build-runtime/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/vaachas/vaachas-ternary-30b.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/vaachas-ternary-shipping.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "999",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ],
+      "muse-glimmer-bf16-reference-cpu": [
+        "/root/dflash-phase2/build-upstream/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/reference/Muse-Glimmer-1.5-30B-BF16.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/muse-glimmer-bf16-reference-cpu.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "0",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ]
+    },
+    "tool-call": {
+      "vaachas-ternary-shipping": [
+        "/root/dflash-phase2/build-runtime/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/vaachas/vaachas-ternary-30b.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/vaachas-ternary-shipping.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/vaachas-ternary-shipping",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "999",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ],
+      "muse-glimmer-bf16-reference-cpu": [
+        "/root/dflash-phase2/build-upstream/bin/llama-dflash-hidden-probe",
+        "-m",
+        "/root/dflash-phase2/models/reference/Muse-Glimmer-1.5-30B-BF16.gguf",
+        "--prompt-list",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/prompt-lists/muse-glimmer-bf16-reference-cpu.txt",
+        "--output-dir",
+        "/root/dflash-phase2/results/phase1-bf16-cpu-reference/captures/muse-glimmer-bf16-reference-cpu",
+        "--layers",
+        "2,14,26,38,50",
+        "-ngl",
+        "0",
+        "-c",
+        "1024",
+        "-b",
+        "512",
+        "-ub",
+        "512",
+        "-t",
+        "32"
+      ]
+    }
+  }
+}
