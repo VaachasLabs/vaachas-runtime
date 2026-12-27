@@ -146,6 +146,7 @@ jobs:
       - name: Baseline q4_0 Metal operator smoke
         run: |
           set -uo pipefail
+          set +e
           mkdir -p metal-ci-logs
           ./build-ci/bin/test-backend-ops test -b MTL0 -o MUL_MAT -p 'type_a=q4_0' > metal-ci-logs/baseline-q4_0-mulmat.log 2>&1
           rc=$?
@@ -156,6 +157,7 @@ jobs:
       - name: Vaachas v2 Metal operator matrix
         run: |
           set -uo pipefail
+          set +e
           mkdir -p metal-ci-logs/operators
           types="vt3w6656v2 vt3w4096v2 vt2w6656v2 vt2w19968v2 vq4g128v2"
           for type in $types; do
@@ -221,6 +223,7 @@ jobs:
       - name: Vaachas Metal kill-switch probe
         run: |
           set -uo pipefail
+          set +e
           mkdir -p metal-ci-logs
           : > metal-ci-logs/kill-switch.log
           types="vt3w6656v2 vt3w4096v2 vt2w6656v2 vt2w19968v2 vq4g128v2"
