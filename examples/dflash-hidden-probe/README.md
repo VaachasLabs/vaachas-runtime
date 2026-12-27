@@ -92,6 +92,58 @@ hidden-similarity-summary.json
 
 The primary gate statistic is aggregate cosine at the late extraction layers, especially layers 38 and 50, interpreted together with relative L2 error, norm ratio, and per-prompt minima/percentiles. The inspected preconverted DFlash checkpoints do not contain the optional `fc_norm.weight` input normalization tensor, so magnitude shift is part of the input distribution shift and cosine alone is not sufficient evidence.
 
+## Phase 2 acceptance harness
+
+`run_phase2_acceptance.py` is a server-based count measurement. It does not modify speculative decoding and it does not produce performance evidence. Each arm starts one `llama-server` with one slot, greedy target sampling, greedy DFlash2 draft sampling, `--spec-draft-n-max 15`, flash attention enabled, and prompt caching disabled for each request. A short warmup request allocates server compute buffers and is excluded from all reported counters.
+
+The measured prompts are the same five fixed chat-template prompt files used in Phase 1. Requests use `temperature=0`, `top_k=1`, seed 42, `n_predict=128`, `cache_prompt=false`, `add_special=true`, and `parse_special=true`. The harness diffs the exact cumulative `/metrics` counters around each completion:
+
+```text
+llamacpp:spec_decode_num_draft_tokens_total
+llamacpp:spec_decode_num_accepted_tokens_total
+llamacpp:spec_decode_num_drafts_total
+llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="..."}
+```
+
+The reported ratios follow upstream server tests: `accept_rate = accepted_tokens / draft_tokens` and `accept_len = 1 + accepted_tokens / verification_steps`. Response-level `timings.draft_n` and `timings.draft_n_accepted` are cross-checked against the metrics diff; a mismatch invalidates the arm.
+
+Default arms are:
+
+```text
+reference-bf16-target-bf16-draft
+reference-bf16-target-q8-draft
+vaachas-target-bf16-draft
+vaachas-target-q8-draft
+vaachas-target-only-memory
+```
+
+The BF16 target reference uses upstream `llama-server`; Vaachas arms use the fork's `llama-server`. The target-only arm loads no draft and measures no prompts. It exists only to quantify target-only memory under the same context/batch settings. The harness records process and whole-GPU memory after load, after warmup, and at the end. These are memory facts for the measured process configuration, not performance claims.
+
+Example, with paths adjusted for the measurement machine:
+
+```bash
+python examples/dflash-hidden-probe/run_phase2_acceptance.py \
+  --test-server-binary /path/to/vaachas/build/bin/llama-server \
+  --reference-server-binary /path/to/upstream/build/bin/llama-server \
+  --test-model /path/to/vaachas-ternary-30b.gguf \
+  --reference-model /path/to/Muse-Glimmer-1.5-30B-BF16.gguf \
+  --draft-bf16-model /path/to/dflash-Muse-Glimmer-1.5-30B-BF16.gguf \
+  --draft-q8-model /path/to/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf \
+  --prompt-dir examples/dflash-hidden-probe/prompts \
+  --output-dir /path/to/phase2-results \
+  --test-ngl 999 \
+  --reference-ngl 16 \
+  --draft-ngl 999 \
+  --ctx 8192 \
+  --batch 512 \
+  --ubatch 512 \
+  --threads 32
+```
+
+Use `--arms` and `--prompts` for smaller mechanical smoke runs. The reference target's partial layer offload is an operational memory setting imposed by a 24 GB card. It is recorded exactly and is not a semantic part of the acceptance comparison.
+
 ## Non-GPU validation performed
 
 Before GPU use, CPU-only Release builds of this target completed in both the Vaachas `dflash-spike` tree and the clean upstream export. With `stories15M-q8_0.gguf` (sha256 `2eda49203f2f044f3dddf29a7dd7cc861ef5a0340f518a19613d73ba6d9c06b6`), both probes wrote structurally valid captures for layers 1 and 3; the two capture files were byte-identical, and the comparator reported cosine 1.0 and relative L2 0.0 at every token. The full runner also completed a five-prompt orchestration test with exact aggregate cosine 1.0; its probe log showed one model load and five independently constructed contexts per arm. The five fixed prompt files were checked byte-for-byte against the artifact's embedded chat-template rendering for the stated simple no-tools input, excluding the BOS token that tokenizer `add_special=true` supplies.
+
+The Phase 2 acceptance harness was additionally exercised against a local fake HTTP server implementing `/health`, `/completion`, and monotonically increasing `/metrics` counters. In that non-GPU validation the harness correctly excluded warmup counters, reconstructed per-request and pooled draft/accepted/verification counts, reproduced the expected test ratios, and reported zero response-versus-metrics accounting mismatches.
