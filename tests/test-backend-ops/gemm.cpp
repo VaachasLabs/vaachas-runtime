@@ -79,17 +79,21 @@ struct test_mul_mat : public test_case {
     const bool weights; // a in a weights buffer (CUDA with PDL reads weights early)
     const int scale_gran; // weight scale granularity: 0=default, 1=per-tensor, 2=per-output-channel
     const bool scale_view;
+    const int act_dist; // Vaachas v2 activation fixture: 0=q8-aligned, 1=continuous varying-scale
 
     std::string vars() override {
         std::string s = VARS_TO_STR16(type_a, type_b, m, n, k, bs, nr, per, k_v, o, src_overlap, m_v, pad, offset_a, scale_gran, scale_view);
         if (weights) {
             s += ",weights=1";
         }
+        if (act_dist != 0) {
+            s += ",act_dist=" + std::to_string(act_dist);
+        }
         return s;
     }
 
     double max_nmse_err() override {
-        return 5e-4;
+        return act_dist == 1 ? 2e-3 : 5e-4;
     }
 
     double max_nmse_err(ggml_backend_t backend) override {
@@ -118,15 +122,29 @@ struct test_mul_mat : public test_case {
         for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
             if (t->type == GGML_TYPE_F32 && strcmp(t->name, "b") == 0) {
                 std::vector<float> data(ggml_nelements(t));
-                for (size_t i = 0; i < data.size(); ++i) {
-                    const size_t pos = i%32;
-                    int q = (int) ((37*i + 11)%253) - 126;
-                    if (pos == 0) {
-                        q = 127;
-                    } else if (pos == 1) {
-                        q = -127;
+                if (act_dist == 1) {
+                    std::mt19937 rng(0x56324321u + (uint32_t) type_a);
+                    std::normal_distribution<float> normal(0.0f, 1.0f);
+                    for (size_t i = 0; i < data.size(); ++i) {
+                        const size_t block = i/32;
+                        if (block%13 == 5) {
+                            data[i] = 0.0f;
+                            continue;
+                        }
+                        const float scales[] = { 0.001f, 1.0f, 20.0f, 0.05f, 3.0f };
+                        data[i] = scales[block%5]*normal(rng);
                     }
-                    data[i] = q*(1.0f/127.0f);
+                } else {
+                    for (size_t i = 0; i < data.size(); ++i) {
+                        const size_t pos = i%32;
+                        int q = (int) ((37*i + 11)%253) - 126;
+                        if (pos == 0) {
+                            q = 127;
+                        } else if (pos == 1) {
+                            q = -127;
+                        }
+                        data[i] = q*(1.0f/127.0f);
+                    }
                 }
                 ggml_backend_tensor_set(t, data.data(), 0, data.size()*sizeof(float));
             } else {
@@ -145,8 +163,8 @@ struct test_mul_mat : public test_case {
             std::array<int64_t, 2> bs = {10, 10},
             std::array<int64_t, 2> nr = {2, 2},
             std::array<int64_t, 4> per = {0, 1, 2, 3},
-            int64_t k_v = 0, uint32_t o = 1, bool src_overlap = false, int64_t m_v = 0, int64_t pad = 0, size_t offset_a = 0, bool weights = false, int scale_gran = 0, bool scale_view = false)
-        : type_a(type_a), type_b(type_b), m(m), n(n), k(k), bs(bs), nr(nr), per(per), k_v(k_v), o(o), src_overlap(src_overlap), m_v(m_v), pad(pad), offset_a(offset_a), weights(weights), scale_gran(scale_gran), scale_view(scale_view) {}
+            int64_t k_v = 0, uint32_t o = 1, bool src_overlap = false, int64_t m_v = 0, int64_t pad = 0, size_t offset_a = 0, bool weights = false, int scale_gran = 0, bool scale_view = false, int act_dist = 0)
+        : type_a(type_a), type_b(type_b), m(m), n(n), k(k), bs(bs), nr(nr), per(per), k_v(k_v), o(o), src_overlap(src_overlap), m_v(m_v), pad(pad), offset_a(offset_a), weights(weights), scale_gran(scale_gran), scale_view(scale_view), act_dist(act_dist) {}
 
     bool use_weight_context() override {
         return weights;
@@ -1050,7 +1068,7 @@ void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
     test_cases.emplace_back(new test_mul_mat_hadamard(GGML_TYPE_F32, GGML_TYPE_F16, 8192, 1, 8192));
     test_cases.emplace_back(new test_mul_mat_hadamard(GGML_TYPE_F32, GGML_TYPE_F16, 1024, 7, 1024));  // many rows
 
-    // Vaachas v2 production widths. Cycle output rows through tile-aligned and ragged shapes.
+    // Vaachas v2 production widths. Cycle output rows through ragged shapes; aligned cases follow.
     const struct {
         ggml_type type;
         int64_t   k;
@@ -1068,6 +1086,12 @@ void add_eval_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
             test_cases.emplace_back(new test_mul_mat(type_spec.type, GGML_TYPE_F32,
                 vaachas_v2_rows[i%vaachas_v2_rows.size()], vaachas_v2_tokens[i], type_spec.k, {1, 1}, {1, 1}));
         }
+        // Tile-aligned rows exercise the production CUDA/Vulkan tile paths. The continuous fixture
+        // retains zero blocks and varying scales instead of hiding q8 rounding with exact q/127 values.
+        test_cases.emplace_back(new test_mul_mat(type_spec.type, GGML_TYPE_F32,
+            128, 1, type_spec.k, {1, 1}, {1, 1}));
+        test_cases.emplace_back(new test_mul_mat(type_spec.type, GGML_TYPE_F32,
+            128, 8, type_spec.k, {1, 1}, {1, 1}, {0, 1, 2, 3}, 0, 1, false, 0, 0, 0, false, 0, false, 1));
     }
 
     // src1 precision: few-row paths, aligned tiles, partial tiles (K and output), broadcast batches
@@ -2157,6 +2181,23 @@ void add_perf_cases_gemm(std::vector<std::unique_ptr<test_case>> & test_cases) {
         for (int bs : {1, 2, 3, 4, 8}) {
             test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, m, bs, 4096, {1, 1}, {1, 1}));
         }
+    }
+
+    // Vaachas v2 production projection shapes at decode batch sizes.
+    for (int64_t n : {1, 4, 8}) {
+        for (int64_t m : {256, 4096}) {
+            test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT3W6656_V2, GGML_TYPE_F32, m, n, 6656, {1, 1}, {1, 1}));
+        }
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT3W4096_V2, GGML_TYPE_F32, 6656, n, 4096, {1, 1}, {1, 1}));
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT2W6656_V2, GGML_TYPE_F32, 19968, n, 6656, {1, 1}, {1, 1}));
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VT2W19968_V2, GGML_TYPE_F32, 6656, n, 19968, {1, 1}, {1, 1}));
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_VQ4G128_V2, GGML_TYPE_F32, 202048, n, 6656, {1, 1}, {1, 1}));
+        // Q4_K controls at the same production shapes measure the backend's normal matvec ceiling.
+        for (int64_t m : {256, 4096, 19968, 202048}) {
+            test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, m, n, 6656, {1, 1}, {1, 1}));
+        }
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, 6656, n, 4096, {1, 1}, {1, 1}));
+        test_cases.emplace_back(new test_mul_mat(GGML_TYPE_Q4_K, GGML_TYPE_F32, 6656, n, 19968, {1, 1}, {1, 1}));
     }
 
     test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_F8_E4M3, GGML_TYPE_BF16, 128, 8, false, 768, 64, 2048));
