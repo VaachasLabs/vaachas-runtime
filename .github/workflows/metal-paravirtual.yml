@@ -280,7 +280,7 @@ jobs:
           synthetic-probe/venv/bin/python scripts/vaachas-synthetic-probe.py synthetic-probe/vaachas-synthetic.gguf --vocab-size 64 --layers 4 2>&1 | tee metal-ci-logs/synthetic-generate.log
           shasum -a 256 synthetic-probe/vaachas-synthetic.gguf 2>&1 | tee metal-ci-logs/synthetic-sha256.txt
           set +e
-          ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > metal-ci-logs/synthetic-cpu.out 2> metal-ci-logs/synthetic-cpu.err
+          VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > metal-ci-logs/synthetic-cpu.out 2> metal-ci-logs/synthetic-cpu.err
           echo "$?" > metal-ci-logs/synthetic-cpu.rc
           GGML_SCHED_DEBUG=2 ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 99 -n 8 '<t002><t003><t004>' > metal-ci-logs/synthetic-metal.out 2> metal-ci-logs/synthetic-metal.err
           echo "$?" > metal-ci-logs/synthetic-metal.rc
