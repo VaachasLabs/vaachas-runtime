@@ -125,7 +125,7 @@ def main():
     parser.add_argument("--test-label", default="vaachas-ternary")
     parser.add_argument("--reference-label", default="muse-bf16-reference")
     parser.add_argument("--test-ngl", type=int, default=999)
-    parser.add_argument("--reference-ngl", type=int, default=16)
+    parser.add_argument("--reference-ngl", type=int, default=0)
     parser.add_argument("--layers", default="2,14,26,38,50")
     parser.add_argument("--ctx", type=int, default=1024)
     parser.add_argument("--batch", type=int, default=512)

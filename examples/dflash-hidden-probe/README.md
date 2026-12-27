@@ -69,7 +69,7 @@ python examples/dflash-hidden-probe/run_phase1_measurement.py \
   --reference-model /path/to/Muse-Glimmer-1.5-30B-BF16.gguf \
   --output-dir /path/to/phase1-results \
   --test-ngl 999 \
-  --reference-ngl 16 \
+  --reference-ngl 0 \
   --ctx 1024 \
   --batch 512 \
   --ubatch 512 \
@@ -77,7 +77,7 @@ python examples/dflash-hidden-probe/run_phase1_measurement.py \
   --expect-reference-bf16-sha256
 ```
 
-The expected hashes are the validated public Vaachas artifact and the pinned `ggml-org` BF16 target conversion. Use `--expect-reference-q8-sha256` instead when the operational reference is the pinned `ggml-org` Q8_0 target conversion; Q8_0 is the practical high-bit fallback when the 51.898 GiB BF16 file exceeds the machine's memory or disk budget. `--reference-ngl` is an operational memory setting, not a semantic part of the measurement. Correctness/count-based operation may share a GPU if the user approves, but no timing or performance conclusion is valid unless the GPU is exclusive; this harness does not make such a claim.
+The expected hashes are the validated public Vaachas artifact and the pinned `ggml-org` BF16 target conversion. Use `--expect-reference-q8-sha256` instead when the operational reference is the pinned `ggml-org` Q8_0 target conversion; Q8_0 is the practical high-bit fallback when the 51.898 GiB BF16 file exceeds the machine's memory or disk budget. `--reference-ngl` selects backend placement and is recorded exactly because backend numerics are part of the measurement. The default is CPU-only BF16 (`0`) because CUDA-offloaded BF16 reference generation was numerically degenerate on the RTX 4090 measurement machine; using the CPU reference removes that failure mode even when partial offload would fit. Correctness/count-based operation may share a GPU if the user approves, but no timing or performance conclusion is valid unless the GPU is exclusive; this harness does not make such a claim.
 
 Output layout:
 
@@ -94,9 +94,9 @@ The primary gate statistic is aggregate cosine at the late extraction layers, es
 
 ## Phase 2 acceptance harness
 
-`run_phase2_acceptance.py` is a server-based count measurement. It does not modify speculative decoding and it does not produce performance evidence. Each arm starts one `llama-server` with one slot, greedy target sampling, greedy DFlash2 draft sampling with backend sampling enabled, `--spec-draft-n-max 15`, `--spec-draft-n-ubatch 512`, `--spec-draft-p-min 0`, flash attention enabled, and prompt caching disabled for each request. The default context is 32768 tokens and the default logical/physical batch shape is 2048/512, matching the shape of the upstream server example. A short warmup request allocates server compute buffers and is excluded from all reported counters.
+`run_phase2_acceptance.py` is a server-based count measurement. It does not modify speculative decoding and it does not produce performance evidence. Each arm starts one `llama-server` with one slot, greedy target sampling, greedy DFlash2 draft sampling with backend sampling enabled, `--spec-draft-n-max 15`, `--spec-draft-n-ubatch 512`, `--spec-draft-p-min 0`, flash attention enabled, server RAM prompt caching disabled with `--cache-ram 0`, and per-request slot reuse disabled with `cache_prompt=false`. The default context is 32768 tokens and the default logical/physical batch shape is 2048/512, matching the shape of the upstream server example. A short warmup request allocates server compute buffers and is excluded from all reported counters.
 
-The measured prompts are the same five fixed chat-template prompt files used in Phase 1. Requests use `temperature=0`, `top_k=1`, seed 42, `n_predict=128`, `cache_prompt=false`, `add_special=true`, and `parse_special=true`. The harness diffs the exact cumulative `/metrics` counters around each completion:
+The measured prompts are the same five fixed chat-template prompt files used in Phase 1. Requests use `temperature=0`, `top_k=1`, seed 42, `n_predict=512` by default, `cache_prompt=false`, `add_special=true`, and `parse_special=true`. The 512-token default matches the generation length of the upstream DFlash server example. The harness diffs the exact cumulative `/metrics` counters around each completion:
 
 ```text
 llamacpp:spec_decode_num_draft_tokens_total
@@ -132,7 +132,7 @@ python examples/dflash-hidden-probe/run_phase2_acceptance.py \
   --prompt-dir examples/dflash-hidden-probe/prompts \
   --output-dir /path/to/phase2-results \
   --test-ngl 999 \
-  --reference-ngl 16 \
+  --reference-ngl 0 \
   --draft-ngl 999 \
   --ctx 32768 \
   --batch 2048 \
@@ -140,7 +140,7 @@ python examples/dflash-hidden-probe/run_phase2_acceptance.py \
   --threads 32
 ```
 
-Use `--arms` and `--prompts` for smaller mechanical smoke runs. The reference target's partial layer offload is an operational memory setting imposed by a 24 GB card. On the RTX 4090 smoke machine, `--reference-ngl 8` produced degenerate target-only BF16 outputs, while `--reference-ngl 16` produced coherent target-only outputs and the BF16 reference plus BF16 draft fit with little headroom (about 23.1 GiB of 24.0 GiB after warmup). Device placement is recorded exactly and is not a semantic part of the acceptance comparison.
+Use `--arms` and `--prompts` for smaller mechanical smoke runs. On the RTX 4090 measurement machine, every tested CUDA-offloaded BF16 target configuration (`--reference-ngl 16` and `--reference-ngl 20`, with flash attention on or off) produced token-zero degeneration on the long fixed prompts, while CPU-only BF16 inference (`--reference-ngl 0`) produced coherent target-only outputs for the multilingual, tool-call, and coding probes. The harness therefore defaults to `--reference-ngl 0`. This makes reference acceptance measurement CPU-bound but avoids counting acceptance on a numerically broken CUDA target. Reference-arm memory is operational evidence only and must not be interpreted as deployment memory. Device placement is recorded exactly.
 
 ## Non-GPU validation performed
 

@@ -222,6 +222,7 @@ def build_server_cmd(args, binary, target_model, target_ngl, draft_model, port):
         "--threads", str(args.threads),
         "--temp", "0.0",
         "--seed", "42",
+        "--cache-ram", "0",
         "-fa", args.flash_attention,
         "--model", str(target_model),
         "--n-gpu-layers", str(target_ngl),
@@ -443,14 +444,14 @@ def main():
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--prompts", default="coding,reasoning,multilingual,prose,tool-call")
     parser.add_argument("--arms", default="all", help="comma-separated exact arm names, or all")
-    parser.add_argument("--n-predict", type=int, default=128)
+    parser.add_argument("--n-predict", type=int, default=512)
     parser.add_argument("--warmup-predict", type=int, default=16)
     parser.add_argument("--ctx", type=int, default=32768)
     parser.add_argument("--batch", type=int, default=2048)
     parser.add_argument("--ubatch", type=int, default=512)
     parser.add_argument("--threads", type=int, default=32)
     parser.add_argument("--test-ngl", type=int, default=999)
-    parser.add_argument("--reference-ngl", type=int, default=16)
+    parser.add_argument("--reference-ngl", type=int, default=0)
     parser.add_argument("--draft-ngl", type=int, default=999)
     parser.add_argument("--spec-draft-n-max", type=int, default=15)
     parser.add_argument("--spec-draft-n-ubatch", type=int, default=512)
