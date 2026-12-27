@@ -28,6 +28,16 @@ for lib in libssl.so.3 libcrypto.so.3 libgomp.so.1; do
 done
 cp LICENSE dist-out/pkg/vaachas-cpu-runtime/ 2>/dev/null || echo "warn: LICENSE missing"
 cp packaging/README-cpu-runtime.txt dist-out/pkg/vaachas-cpu-runtime/README.txt
+# make the package relocatable: the CI build bakes the absolute build-host path
+# into every binary/library RUNPATH, and its trailing empty element silently
+# resolves to the caller's current working directory. Rewrite all rpaths to
+# $ORIGIN so the package works when invoked by full path from any directory.
+command -v patchelf >/dev/null 2>&1 || { echo "error: patchelf not installed - cannot produce relocatable package"; exit 1; }
+for f in dist-out/pkg/vaachas-cpu-runtime/llama-server dist-out/pkg/vaachas-cpu-runtime/*.so*; do
+    if [ -f "$f" ] && [ ! -L "$f" ]; then
+        patchelf --set-rpath '$ORIGIN' "$f"
+    fi
+done
 # checksum manifest of the package contents
 cd dist-out/pkg/vaachas-cpu-runtime
 sha256sum * > SHA256SUMS.txt 2>/dev/null || true
