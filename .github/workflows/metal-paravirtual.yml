@@ -277,7 +277,7 @@ jobs:
           mkdir -p metal-ci-logs synthetic-probe
           python3 -m venv synthetic-probe/venv
           synthetic-probe/venv/bin/python -m pip install numpy==2.5.5 pyyaml==6.0.5 > metal-ci-logs/synthetic-pip.log 2>&1
-          synthetic-probe/venv/bin/python scripts/vaachas-synthetic-probe.py synthetic-probe/vaachas-synthetic.gguf --vocab-size 64 --layers 1 2>&1 | tee metal-ci-logs/synthetic-generate.log
+          synthetic-probe/venv/bin/python scripts/vaachas-synthetic-probe.py synthetic-probe/vaachas-synthetic.gguf --vocab-size 64 --layers 4 2>&1 | tee metal-ci-logs/synthetic-generate.log
           shasum -a 256 synthetic-probe/vaachas-synthetic.gguf 2>&1 | tee metal-ci-logs/synthetic-sha256.txt
           set +e
           ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > metal-ci-logs/synthetic-cpu.out 2> metal-ci-logs/synthetic-cpu.err
@@ -290,7 +290,7 @@ jobs:
           import hashlib
           import sys
 
-          expected_sha256 = 'd78a6ddf20d4514727d0d4d1cd2a2fd9a8e49ee0c56d6358af045e694544c58d'
+          expected_sha256 = 'a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86'
           h = hashlib.sha256()
           with open('synthetic-probe/vaachas-synthetic.gguf', 'rb') as f:
               for chunk in iter(lambda: f.read(1024*1024), b''):
@@ -311,7 +311,7 @@ jobs:
               sys.exit(1)
           if cpu_out != metal_out or len(cpu_out.strip()) <= 3:
               sys.exit(1)
-          if 'offloaded 2/2 layers to GPU' not in metal_err or 'assigned to device MTL0' not in metal_err or 'ggml_metal_free' not in metal_err:
+          if 'offloaded 5/5 layers to GPU' not in metal_err or 'assigned to device MTL0' not in metal_err or 'ggml_metal_free' not in metal_err:
               print('metal full-layer offload markers missing from synthetic run')
               sys.exit(1)
           PY_SYNTH_CHECK

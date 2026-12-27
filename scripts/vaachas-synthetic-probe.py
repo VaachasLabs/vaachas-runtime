@@ -93,7 +93,7 @@ def build(path, vocab_size=256, n_layer=1, seed=20261227):
     writer.add_uint32(f'{arch}.attention.value_length', head_dim)
     writer.add_float32(f'{arch}.attention.layer_norm_rms_epsilon', 1e-5)
     writer.add_uint32(f'{arch}.attention.sliding_window', 2048)
-    writer.add_key_value(f'{arch}.attention.sliding_window_pattern', [True] * n_layer, GGUFValueType.ARRAY, GGUFValueType.BOOL)
+    writer.add_key_value(f'{arch}.attention.sliding_window_pattern', [(il % 4) < 3 for il in range(n_layer)], GGUFValueType.ARRAY, GGUFValueType.BOOL)
     writer.add_float32(f'{arch}.rope.freq_base', 500000.0)
     writer.add_float32(f'{arch}.final_logit_softcapping', 20.0)
     writer.add_float32(f'{arch}.logit_scale', 0.2)
