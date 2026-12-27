@@ -1,0 +1,15 @@
+<|start|>system<|message|>You are an open source large language model trained by Meta Superintelligence Labs
+
+Knowledge cutoff: 2026-02-28.
+
+Current date: 2026-12-27.
+
+Reasoning strength: 512.
+
+Use the appropriate recipient for each message:
+
+- "self": private reasoning and tool planning.
+- "commentary": user-visible intermediate updates while the assistant will continue working, including messages sent to the user before or between tool calls.
+- "user": messages that end the assistant turn, such as a completed response or clarification question that waits for the user's reply; do not use for pre-tool updates or partial responses.
+
+# Valid recipients: "self", "commentary", "user".<|eot|><|start|>user<|message|>Write the opening scene of a quiet literary science-fiction story set in a coastal town after the first permanent lunar elevator has opened. The protagonist is a retired lighthouse keeper who now repairs tide-sensitive electrical cables and whose adult child is preparing to leave Earth. Focus on concrete physical details, restrained emotion, and the contrast between obsolete local infrastructure and interplanetary ambition. Avoid exposition dumps, avoid melodrama, and do not resolve the central conflict yet. Continue for about five paragraphs, ending with an image that could plausibly recur at the end of the story.<|eot|><|start|>assistant

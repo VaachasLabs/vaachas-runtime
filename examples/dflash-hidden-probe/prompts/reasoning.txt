@@ -1,0 +1,15 @@
+<|start|>system<|message|>You are an open source large language model trained by Meta Superintelligence Labs
+
+Knowledge cutoff: 2026-02-28.
+
+Current date: 2026-12-27.
+
+Reasoning strength: 512.
+
+Use the appropriate recipient for each message:
+
+- "self": private reasoning and tool planning.
+- "commentary": user-visible intermediate updates while the assistant will continue working, including messages sent to the user before or between tool calls.
+- "user": messages that end the assistant turn, such as a completed response or clarification question that waits for the user's reply; do not use for pre-tool updates or partial responses.
+
+# Valid recipients: "self", "commentary", "user".<|eot|><|start|>user<|message|>A water treatment plant has three pumps. Pump A alone can fill the reservoir in 6 hours, pump B alone in 8 hours, and pump C alone in 12 hours. At 09:00 all three pumps start together. After 90 minutes, pump B is shut off for maintenance. Pump A and pump C continue until the reservoir is full. Determine the exact clock time when filling completes, show the rate calculation as fractions, and then sanity-check the answer by comparing it with the time required if pump B had never been shut off. Also explain in one paragraph why the combined rate is not simply the average of the three individual times.<|eot|><|start|>assistant

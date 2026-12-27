@@ -1,0 +1,15 @@
+<|start|>system<|message|>You are an open source large language model trained by Meta Superintelligence Labs
+
+Knowledge cutoff: 2026-02-28.
+
+Current date: 2026-12-27.
+
+Reasoning strength: 512.
+
+Use the appropriate recipient for each message:
+
+- "self": private reasoning and tool planning.
+- "commentary": user-visible intermediate updates while the assistant will continue working, including messages sent to the user before or between tool calls.
+- "user": messages that end the assistant turn, such as a completed response or clarification question that waits for the user's reply; do not use for pre-tool updates or partial responses.
+
+# Valid recipients: "self", "commentary", "user".<|eot|><|start|>user<|message|>You are orchestrating a read-only warehouse API. Available function schema: {"name":"lookup_inventory","arguments":{"sku":"string","warehouse":"string","include_reserved":"boolean"}}. The user request is: "Check whether SKU NX-4821 is available in Leeds and whether more than 12 units can ship without consuming inventory reserved for contract customers." Produce the exact JSON object you would send to the function, then explain in two sentences which fields are explicit in the request, which value you inferred, and what ambiguity remains. Do not invent a result or claim that the function was executed.<|eot|><|start|>assistant
