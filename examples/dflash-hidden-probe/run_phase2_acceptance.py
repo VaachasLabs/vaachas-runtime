@@ -533,9 +533,11 @@ def main():
         f.write("\n")
 
     for result in results:
-        if result["status"] == "ok" and result.get("totals"):
-            rates = result["rates"]
+        rates = result.get("rates") or {}
+        if result["status"] == "ok" and rates.get("accept_rate") is not None:
             print(f"{result['name']}: drafted={result['totals']['draft_tokens']} accepted={result['totals']['accepted_tokens']} steps={result['totals']['verification_steps']} accept_rate={rates['accept_rate']:.6f} accept_len={rates['accept_len']:.6f}")
+        elif result["status"] == "ok":
+            print(f"{result['name']}: ok; no speculative counters")
         else:
             print(f"{result['name']}: {result['status']} {result.get('error', '')}")
 
