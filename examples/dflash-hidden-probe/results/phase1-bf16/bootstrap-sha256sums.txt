@@ -1,0 +1,4 @@
+2f7e000ce786c7af77b57aa87d467def964ab163f0cafc3ba3f49c4751f679c6  /root/dflash-phase1/models/vaachas/vaachas-ternary-30b.gguf
+651f3e7ef198452db679b9c8d45f77a04dc74d8a8d60df0a569a4440044deecb  /root/dflash-phase1/models/reference/Muse-Glimmer-1.5-30B-BF16.gguf
+6f3f6599f492c555ee2e3fdb6f7c6568ffd74a43fe99b3771dd21c5d68b6f6de  /root/dflash-phase1/build-runtime/bin/llama-dflash-hidden-probe
+b1f772bdf0cce5331043023daa3e4228e8acd12481df65548dc639bc65451de3  /root/dflash-phase1/build-upstream/bin/llama-dflash-hidden-probe

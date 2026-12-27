@@ -1,0 +1,52 @@
+=== pre-measure nvidia-smi ===
+Sun Dec 27 13:43:18 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 610.57.04              KMD Version: 610.57.04     CUDA UMD Version: 13.3     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 4090        On  |   00000000:06:00.0 Off |                  Off |
+| 31%   33C    P8             18W /  300W |       1MiB /  24564MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+=== pre-measure memory/disk ===
+               total        used        free      shared  buff/cache   available
+Mem:           108Gi       3.3Gi       7.5Gi       5.0Mi        97Gi       103Gi
+Swap:             0B          0B          0B
+Filesystem      Size  Used Avail Use% Mounted on
+overlay         160G   68G   93G  43% /
+tmpfs            64M     0   64M   0% /dev
+shm              54G     0   54G   0% /dev/shm
+/dev/sdb        1.0T  348G  677G  34% /etc/hosts
+tmpfs            11G  1.5M   11G   1% /run/nvidia-persistenced/socket
+/dev/sda1       485G   42G  444G   9% /usr/bin/nvidia-smi
+tmpfs           4.0K  4.0K     0 100% /run/nvidia-ctk-hook/697882c7-462f-4721-b763-bb66ebbebff4
+tmpfs            55G     0   55G   0% /proc/acpi
+tmpfs            55G     0   55G   0% /proc/scsi
+tmpfs            55G     0   55G   0% /sys/firmware
+tmpfs            55G     0   55G   0% /sys/devices/virtual/powercap
+REFERENCE_NGL=16 THREADS=32
+coding: compared 272 tokens
+multilingual: compared 263 tokens
+prose: compared 263 tokens
+reasoning: compared 283 tokens
+tool-call: compared 271 tokens
+wrote /root/dflash-phase1/results/phase1-bf16/hidden-similarity-summary.json
+aggregate layer  2: cosine mean 0.96613086 p05 0.92796736 min 0.90878350; relative_l2 mean 0.239037
+aggregate layer 14: cosine mean 0.98881537 p05 0.97978744 min 0.96549472; relative_l2 mean 0.146873
+aggregate layer 26: cosine mean 0.98744158 p05 0.96615139 min 0.83633744; relative_l2 mean 0.146378
+aggregate layer 38: cosine mean 0.97981750 p05 0.94893834 min 0.64570400; relative_l2 mean 0.178838
+aggregate layer 50: cosine mean 0.95346049 p05 0.84596485 min 0.49402349; relative_l2 mean 0.274972
+e5b5bfbdf40e5401975e14fd59c73079d96686fa5a936f3799f2640fb2685965  /root/dflash-phase1/results/phase1-metrics.tar.gz
+8637c919ee54b3fb8939a317e2378d6b0e86484ca89af48454a884596b0a07b5  /root/dflash-phase1/results/phase1-full.tar.gz
+MEASURE_OK

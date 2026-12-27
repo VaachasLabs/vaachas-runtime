@@ -3,3 +3,7 @@
 *.md text eol=lf
 CMakeLists.txt text eol=lf
 prompts/*.txt text eol=lf
+results/**/*.json text eol=lf
+results/**/*.txt text eol=lf
+results/**/*.log text eol=lf
+results/**/*.launch-marker text eol=lf
