@@ -167,6 +167,29 @@ def post_completion(base_url, prompt, n_predict, timeout_seconds):
         return {"http_status": None, "error": str(exc)}
 
 
+def output_sanity(body):
+    tokens = body.get("tokens") or []
+    content = body.get("content") or ""
+    zero_count = sum(1 for token in tokens if token == 0)
+    replacement_count = content.count("\ufffd")
+    max_run = 0
+    run = 0
+    previous = None
+    for token in tokens:
+        if token == previous:
+            run += 1
+        else:
+            run = 1
+            previous = token
+        max_run = max(max_run, run)
+    return {
+        "token_zero_count": zero_count,
+        "replacement_char_count": replacement_count,
+        "max_identical_token_run": max_run,
+        "suspect": zero_count > 0 or replacement_count > 0 or max_run >= 24,
+    }
+
+
 def load_prompts(prompt_dir, selected):
     prompts = []
     for name in selected:
@@ -305,6 +328,7 @@ def run_arm(args, arm, prompts, output_dir):
                         }
                         if timings.get("draft_n") != diff["draft_tokens"] or timings.get("draft_n_accepted") != diff["accepted_tokens"]:
                             entry["accounting_mismatch"] = True
+                        entry["output_sanity"] = output_sanity(body)
                         entry["response"] = body
                     if response.get("http_status") != 200:
                         entry["failed"] = True
@@ -317,6 +341,9 @@ def run_arm(args, arm, prompts, output_dir):
                 result["rates"] = metric_rates(combined)
                 result["failed_requests"] = sum(1 for x in prompt_results if x.get("failed"))
                 result["accounting_mismatches"] = sum(1 for x in prompt_results if x.get("accounting_mismatch"))
+                result["output_sanity_suspects"] = sum(1 for x in prompt_results if (x.get("output_sanity") or {}).get("suspect"))
+                if result["output_sanity_suspects"]:
+                    raise RuntimeError(f"{result['output_sanity_suspects']} responses had degenerate-output sanity flags")
                 if result["failed_requests"]:
                     raise RuntimeError(f"{result['failed_requests']} measured requests failed")
                 if result["accounting_mismatches"]:
@@ -486,6 +513,7 @@ def main():
                 "rates": x.get("rates"),
                 "failed_requests": x.get("failed_requests"),
                 "accounting_mismatches": x.get("accounting_mismatches"),
+                "output_sanity_suspects": x.get("output_sanity_suspects"),
                 "error": x.get("error"),
                 "memory_pre_launch": x.get("memory_pre_launch"),
                 "memory_post_load": x.get("memory_post_load"),

@@ -105,7 +105,7 @@ llamacpp:spec_decode_num_drafts_total
 llamacpp:spec_decode_num_accepted_tokens_per_pos_total{position="..."}
 ```
 
-The reported ratios follow upstream server tests: `accept_rate = accepted_tokens / draft_tokens` and `accept_len = 1 + accepted_tokens / verification_steps`. Response-level `timings.draft_n` and `timings.draft_n_accepted` are cross-checked against the metrics diff; a mismatch invalidates the arm.
+The reported ratios follow upstream server tests: `accept_rate = accepted_tokens / draft_tokens` and `accept_len = 1 + accepted_tokens / verification_steps`. Response-level `timings.draft_n` and `timings.draft_n_accepted` are cross-checked against the metrics diff; a mismatch invalidates the arm. Responses are also screened for degenerate target output (token id zero, U+FFFD replacement characters, or very long identical-token runs); a suspect response invalidates the arm because acceptance counted on a numerically broken target is not meaningful evidence.
 
 Default arms are:
 
