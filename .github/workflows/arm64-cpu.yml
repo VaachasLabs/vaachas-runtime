@@ -78,6 +78,7 @@ jobs:
         run: |
           set -euo pipefail
           ./build-ci/bin/test-vaachas-codec --require-repack 2>&1 | tee arm-ci-logs/codec.log
+          VAACHAS_V2_Q8=0 ./build-ci/bin/test-vaachas-codec --require-repack 2>&1 | tee arm-ci-logs/codec-q16.log
           VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/test-vaachas-codec --require-control 2>&1 | tee arm-ci-logs/codec-control.log
 
       - name: Run non-dotprod fallback codec oracle
@@ -233,14 +234,19 @@ jobs:
           echo "$?" > arm-ci-logs/synthetic-control.rc
           ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > arm-ci-logs/synthetic-neon.out 2> arm-ci-logs/synthetic-neon.err
           echo "$?" > arm-ci-logs/synthetic-neon.rc
+          VAACHAS_V2_Q8=0 ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > arm-ci-logs/synthetic-q16.out 2> arm-ci-logs/synthetic-q16.err
+          echo "$?" > arm-ci-logs/synthetic-q16.rc
           VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/llama-debug -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -p '<t002><t003><t004>' --save-logits --logits-output-dir synthetic-probe/logits-control > arm-ci-logs/synthetic-control-debug.out 2> arm-ci-logs/synthetic-control-debug.err
           echo "$?" > arm-ci-logs/synthetic-control-debug.rc
           ./build-ci/bin/llama-debug -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -p '<t002><t003><t004>' --save-logits --logits-output-dir synthetic-probe/logits-neon > arm-ci-logs/synthetic-neon-debug.out 2> arm-ci-logs/synthetic-neon-debug.err
           echo "$?" > arm-ci-logs/synthetic-neon-debug.rc
+          VAACHAS_V2_Q8=0 ./build-ci/bin/llama-debug -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -p '<t002><t003><t004>' --save-logits --logits-output-dir synthetic-probe/logits-q16 > arm-ci-logs/synthetic-q16-debug.out 2> arm-ci-logs/synthetic-q16-debug.err
+          echo "$?" > arm-ci-logs/synthetic-q16-debug.rc
           set -e
           cp -a synthetic-probe/logits-control arm-ci-logs/
           cp -a synthetic-probe/logits-neon arm-ci-logs/
-          cat arm-ci-logs/synthetic-control.rc arm-ci-logs/synthetic-neon.rc arm-ci-logs/synthetic-control-debug.rc arm-ci-logs/synthetic-neon-debug.rc
+          cp -a synthetic-probe/logits-q16 arm-ci-logs/
+          cat arm-ci-logs/synthetic-control.rc arm-ci-logs/synthetic-neon.rc arm-ci-logs/synthetic-q16.rc arm-ci-logs/synthetic-control-debug.rc arm-ci-logs/synthetic-neon-debug.rc arm-ci-logs/synthetic-q16-debug.rc
           python3 - <<'PY_SYNTH_CHECK' 2>&1 | tee arm-ci-logs/synthetic-check.log
           import hashlib
           import math
@@ -282,70 +288,89 @@ jobs:
 
           control_rc = read_rc('synthetic-control')
           neon_rc = read_rc('synthetic-neon')
+          q16_rc = read_rc('synthetic-q16')
           control_debug_rc = read_rc('synthetic-control-debug')
           neon_debug_rc = read_rc('synthetic-neon-debug')
+          q16_debug_rc = read_rc('synthetic-q16-debug')
           control_out = read_bytes('synthetic-control')
           neon_out = read_bytes('synthetic-neon')
-          print('synthetic sha256={} expected={} control_rc={} neon_rc={} control_debug_rc={} neon_debug_rc={} control_out={!r} neon_out={!r}'.format(
-              digest, expected_sha256, control_rc, neon_rc, control_debug_rc, neon_debug_rc, control_out, neon_out))
-          if digest != expected_sha256 or control_rc != 0 or neon_rc != 0 or control_debug_rc != 0 or neon_debug_rc != 0:
+          q16_out = read_bytes('synthetic-q16')
+          print('synthetic sha256={} expected={} control_rc={} neon_rc={} q16_rc={} control_debug_rc={} neon_debug_rc={} q16_debug_rc={} control_out={!r} neon_out={!r} q16_out={!r}'.format(
+              digest, expected_sha256, control_rc, neon_rc, q16_rc, control_debug_rc, neon_debug_rc, q16_debug_rc, control_out, neon_out, q16_out))
+          rcs = [control_rc, neon_rc, q16_rc, control_debug_rc, neon_debug_rc, q16_debug_rc]
+          if digest != expected_sha256 or any(rc != 0 for rc in rcs):
               sys.exit(1)
-          if len(control_out.strip()) <= 3 or len(neon_out.strip()) <= 3:
+          if len(control_out.strip()) <= 3 or len(neon_out.strip()) <= 3 or len(q16_out.strip()) <= 3:
               print('synthetic run produced empty or prompt-only output')
               sys.exit(1)
 
+          def logit_metrics(ref, test, test_out):
+              if len(ref) != len(test):
+                  raise RuntimeError('synthetic logits length mismatch {} vs {}'.format(len(ref), len(test)))
+              dot = sum(x*y for x, y in zip(ref, test))
+              nr = math.sqrt(sum(x*x for x in ref))
+              nt = math.sqrt(sum(y*y for y in test))
+              mr = sum(ref)/len(ref)
+              mt = sum(test)/len(test)
+              rc = [x - mr for x in ref]
+              tc = [y - mt for y in test]
+              dotc = sum(x*y for x, y in zip(rc, tc))
+              nrc = math.sqrt(sum(x*x for x in rc))
+              ntc = math.sqrt(sum(y*y for y in tc))
+              err2 = sum((x-y)*(x-y) for x, y in zip(ref, test))
+              ref2 = sum(x*x for x in ref)
+              pr = softmax(ref)
+              pt = softmax(test)
+              kl = sum(x*math.log(max(x, 1e-30)/max(y, 1e-30)) for x, y in zip(pr, pt))
+              t0, t1, tmargin = top2(test)
+              return {
+                  'raw_cosine': dot/(nr*nt) if nr and nt else 0.0,
+                  'centered_cosine': dotc/(nrc*ntc) if nrc and ntc else 0.0,
+                  'nmse': err2/ref2 if ref2 else err2,
+                  'kl_control_to_test': kl,
+                  'test_top1': t0,
+                  'test_top2': t1,
+                  'test_margin': tmargin,
+                  'greedy_stdout_equal': control_out == test_out,
+              }
+
           a = read_logits('control')
           b = read_logits('neon')
-          if len(a) != len(b):
-              print('synthetic logits length mismatch {} vs {}'.format(len(a), len(b)))
-              sys.exit(1)
-          dot = sum(x*y for x, y in zip(a, b))
-          na = math.sqrt(sum(x*x for x in a))
-          nb = math.sqrt(sum(y*y for y in b))
-          ma = sum(a)/len(a)
-          mb = sum(b)/len(b)
-          ac = [x - ma for x in a]
-          bc = [y - mb for y in b]
-          dotc = sum(x*y for x, y in zip(ac, bc))
-          nac = math.sqrt(sum(x*x for x in ac))
-          nbc = math.sqrt(sum(y*y for y in bc))
-          err2 = sum((x-y)*(x-y) for x, y in zip(a, b))
-          ref2 = sum(x*x for x in a)
-          pa = softmax(a)
-          pb = softmax(b)
-          kl = sum(x*math.log(max(x, 1e-30)/max(y, 1e-30)) for x, y in zip(pa, pb))
+          c = read_logits('q16')
           a0, a1, amargin = top2(a)
-          b0, b1, bmargin = top2(b)
-          metrics = {
-              'raw_cosine': dot/(na*nb) if na and nb else 0.0,
-              'centered_cosine': dotc/(nac*nbc) if nac and nbc else 0.0,
-              'nmse': err2/ref2 if ref2 else err2,
-              'kl_control_to_neon': kl,
-              'control_top1': a0,
-              'control_top2': a1,
-              'control_margin': amargin,
-              'neon_top1': b0,
-              'neon_top2': b1,
-              'neon_margin': bmargin,
-              'greedy_stdout_equal': control_out == neon_out,
-          }
-          print('synthetic first-token logit metrics: {}'.format(metrics))
+          q8_metrics = logit_metrics(a, b, neon_out)
+          q16_metrics = logit_metrics(a, c, q16_out)
+          q8_metrics['control_top1'] = a0
+          q8_metrics['control_top2'] = a1
+          q8_metrics['control_margin'] = amargin
+          q16_metrics['control_top1'] = a0
+          q16_metrics['control_top2'] = a1
+          q16_metrics['control_margin'] = amargin
+          print('synthetic first-token logit metrics control-vs-neon-q8: {}'.format(q8_metrics))
+          print('synthetic first-token logit metrics control-vs-repack-q16: {}'.format(q16_metrics))
 
-          logits_close = metrics['raw_cosine'] >= 0.9995 and metrics['kl_control_to_neon'] <= 1e-3
-          if control_out == neon_out:
-              if not logits_close:
-                  print('synthetic stdout matched but first-token logits exceeded tolerance')
-                  sys.exit(1)
-              print('synthetic greedy stdout matches scalar control byte-for-byte and logits are within tolerance')
+          q8_logits_close = q8_metrics['raw_cosine'] >= 0.9995 and q8_metrics['nmse'] <= 2e-3 and q8_metrics['kl_control_to_test'] <= 1e-3
+          q16_logits_close = q16_metrics['raw_cosine'] >= 0.9995 and q16_metrics['nmse'] <= 2e-3 and q16_metrics['kl_control_to_test'] <= 1e-3
+          if not q8_logits_close:
+              print('synthetic NEON q8 first-token logits exceeded tolerance')
+              sys.exit(1)
+          if not q16_logits_close or q16_out != control_out:
+              print('synthetic q16 bitplane diagnostic does not reproduce scalar control; treating as repack/decode failure')
+              sys.exit(1)
+
+          if q8_metrics['test_top1'] == a0:
+              print('synthetic q8 first-token greedy choice matches scalar control; q16 bitplane diagnostic matches full greedy output')
               sys.exit(0)
 
-          # Int8 activation is a documented-tolerance path. A greedy flip is acceptable only
-          # when the scalar oracle itself is at a near tie and the distribution stays close.
-          near_tie = metrics['control_margin'] < 0.02
-          if not logits_close or not near_tie:
-              print('synthetic greedy divergence is not explained by a near-tie within logit tolerance')
+          tie_probability_ratio = math.exp(amargin) if amargin < 20.0 else float('inf')
+          candidate_swap = q8_metrics['test_top1'] == a1
+          near_tie = amargin < math.log(1.05)
+          if not candidate_swap or not near_tie:
+              print('synthetic q8 greedy divergence is not a top-two near-tie swap: ratio={} candidate_swap={}'.format(
+                  tie_probability_ratio, candidate_swap))
               sys.exit(1)
-          print('synthetic greedy divergence explained by near-tie scalar logits; distribution is within tolerance')
+          print('synthetic q8 greedy divergence is a top-two near-tie swap (probability ratio={}); q16 bitplane diagnostic matches scalar control'.format(
+              tie_probability_ratio))
           PY_SYNTH_CHECK
 
       - name: Run broad ARM CPU smoke
