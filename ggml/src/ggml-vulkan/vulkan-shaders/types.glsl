@@ -454,6 +454,7 @@ struct block_vq4g128v2
 #define QUANT_R 1
 #define A_TYPE block_vt3w6656v2
 #define VAACHAS_V2_NPLANES 3
+#define VAACHAS_V2_GROUP 64
 #define VAACHAS_V2_QB 12
 #define VAACHAS_V2_QH_GROUP_BYTES 1
 #define VAACHAS_V2_COEFF_BYTES 12
@@ -467,6 +468,7 @@ struct block_vq4g128v2
 #define QUANT_R 1
 #define A_TYPE block_vt3w4096v2
 #define VAACHAS_V2_NPLANES 3
+#define VAACHAS_V2_GROUP 64
 #define VAACHAS_V2_QB 12
 #define VAACHAS_V2_QH_GROUP_BYTES 1
 #define VAACHAS_V2_COEFF_BYTES 12
@@ -480,6 +482,7 @@ struct block_vq4g128v2
 #define QUANT_R 1
 #define A_TYPE block_vt2w6656v2
 #define VAACHAS_V2_NPLANES 2
+#define VAACHAS_V2_GROUP 128
 #define VAACHAS_V2_QB 24
 #define VAACHAS_V2_QH_GROUP_BYTES 2
 #define VAACHAS_V2_COEFF_BYTES 8
@@ -493,6 +496,7 @@ struct block_vq4g128v2
 #define QUANT_R 1
 #define A_TYPE block_vt2w19968v2
 #define VAACHAS_V2_NPLANES 2
+#define VAACHAS_V2_GROUP 128
 #define VAACHAS_V2_QB 24
 #define VAACHAS_V2_QH_GROUP_BYTES 2
 #define VAACHAS_V2_COEFF_BYTES 8

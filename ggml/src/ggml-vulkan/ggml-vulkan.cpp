@@ -7,6 +7,8 @@
 #include "ggml-common.h"
 
 static bool ggml_vk_is_vaachas_v2_type(ggml_type type);
+static bool ggml_vk_vaachas_integer_dot_usable(const vk_device & device);
+static uint32_t ggml_vk_vaachas_rows_env(const char * name, uint32_t fallback);
 
 static vk_device_architecture get_device_architecture(const vk::PhysicalDevice& device) {
     vk::PhysicalDeviceProperties props = device.getProperties();
@@ -4104,17 +4106,21 @@ void ggml_vk_load_shaders(vk_device& device, vk_pipeline requested) {
                     {GGML_TYPE_IQ1_S, arr_dmmv_iq1_s_q8_1[reduc], rm_iq_int(i)},
                     {GGML_TYPE_IQ1_M, arr_dmmv_iq1_m_q8_1[reduc], rm_iq_int(i)},
                     {GGML_TYPE_IQ4_XS, arr_dmmv_iq4_xs_q8_1[reduc], rm_stdq_int},
-                    {GGML_TYPE_VT3W6656_V2, arr_dmmv_vt3w6656v2_q8_1[reduc], 1},
-                    {GGML_TYPE_VT3W4096_V2, arr_dmmv_vt3w4096v2_q8_1[reduc], 1},
-                    {GGML_TYPE_VT2W6656_V2, arr_dmmv_vt2w6656v2_q8_1[reduc], 1},
-                    {GGML_TYPE_VT2W19968_V2, arr_dmmv_vt2w19968v2_q8_1[reduc], 1},
-                    {GGML_TYPE_VQ4G128_V2, arr_dmmv_vq4g128v2_q8_1[reduc], 1},
+                    {GGML_TYPE_VT3W6656_V2, arr_dmmv_vt3w6656v2_q8_1[reduc], ggml_vk_vaachas_rows_env("GGML_VK_VAACHAS_ROWS_VT3", 1)},
+                    {GGML_TYPE_VT3W4096_V2, arr_dmmv_vt3w4096v2_q8_1[reduc], ggml_vk_vaachas_rows_env("GGML_VK_VAACHAS_ROWS_VT3", 1)},
+                    {GGML_TYPE_VT2W6656_V2, arr_dmmv_vt2w6656v2_q8_1[reduc], ggml_vk_vaachas_rows_env("GGML_VK_VAACHAS_ROWS_VT2", 2)},
+                    {GGML_TYPE_VT2W19968_V2, arr_dmmv_vt2w19968v2_q8_1[reduc], ggml_vk_vaachas_rows_env("GGML_VK_VAACHAS_ROWS_VT2", 2)},
+                    {GGML_TYPE_VQ4G128_V2, arr_dmmv_vq4g128v2_q8_1[reduc], ggml_vk_vaachas_rows_env("GGML_VK_VAACHAS_ROWS_VQ4", 2)},
                 };
 
                 const bool use_four_rows = is_rdna3_or_4 && i >= 4;
                 const bool rdna4_amd_prop = device->architecture == AMD_RDNA4 && device->driver_id == vk::DriverId::eAmdProprietary;
                 for (const auto & shader : shaders) {
-                    if (!device->integer_dot_product && !ggml_vk_is_vaachas_v2_type(shader.type)) {
+                    if (ggml_vk_is_vaachas_v2_type(shader.type)) {
+                        if (!ggml_vk_vaachas_integer_dot_usable(device)) {
+                            continue;
+                        }
+                    } else if (!device->integer_dot_product) {
                         continue;
                     }
                     // Four rows can be slower for these quants on the AMD proprietary driver.
@@ -7360,7 +7366,7 @@ static vk_pipeline ggml_vk_get_dequantize_mul_mat_vec(ggml_backend_vk_context * 
 
     const size_t dst_idx = d_type == GGML_TYPE_BF16;
     if (b_type == GGML_TYPE_Q8_1) {
-        if (ctx->device->vendor_id == VK_VENDOR_ID_INTEL) {
+        if (ctx->device->vendor_id == VK_VENDOR_ID_INTEL || ggml_vk_is_vaachas_v2_type(a_type)) {
             dmmv_wg = DMMV_WG_SIZE_SUBGROUP;
         }
         return ctx->device->pipeline_dequant_mul_mat_vec_q8_1[dmmv_wg][a_type][num_cols-1][dst_idx];
@@ -7931,6 +7937,15 @@ static bool ggml_vk_is_vaachas_v2_type(ggml_type type) {
     }
 }
 
+static uint32_t ggml_vk_vaachas_rows_env(const char * name, uint32_t fallback) {
+    const char * value = getenv(name);
+    if (value == nullptr) {
+        return fallback;
+    }
+    const int rows = atoi(value);
+    return rows < 1 ? 1 : (rows > 8 ? 8 : (uint32_t) rows);
+}
+
 static bool ggml_vk_vaachas_disabled() {
     static const bool disabled = getenv("GGML_VK_DISABLE_VAACHAS") != nullptr;
     return disabled;
@@ -7941,13 +7956,18 @@ static bool ggml_vk_vaachas_dp4a_disabled() {
     return disabled;
 }
 
+static bool ggml_vk_vaachas_integer_dot_usable(const vk_device & device) {
+    return device->integer_dot_signed ||
+           (device->integer_dot_product_supported && device->properties.deviceType == vk::PhysicalDeviceType::eCpu);
+}
+
 static bool ggml_vk_vaachas_can_use_mmvq(const vk_device & device, const ggml_tensor * dst) {
     const ggml_tensor * src0 = dst->src[0];
     const ggml_tensor * src1 = dst->src[1];
 
     if (dst->op != GGML_OP_MUL_MAT || !ggml_vk_is_vaachas_v2_type(src0->type) ||
         ggml_vk_vaachas_disabled() || ggml_vk_vaachas_dp4a_disabled() ||
-        !device->integer_dot_product_supported || device->mmvq_mode == -1 ||
+        !ggml_vk_vaachas_integer_dot_usable(device) || device->mmvq_mode == -1 ||
         !ggml_is_contiguous(src0) || !ggml_is_contiguous(src1)) {
         return false;
     }
@@ -8992,7 +9012,7 @@ vk_pipeline ggml_vk_mat_vec_pipeline(ggml_backend_vk_context * ctx, const ggml_t
     };
     const bool b_bf16 = b->type == GGML_TYPE_BF16;
     vk_pipeline pipeline;
-    const bool integer_dot_ok = ggml_vk_is_vaachas_v2_type(a->type) ? ctx->device->integer_dot_product_supported : ctx->device->integer_dot_signed;
+    const bool integer_dot_ok = ggml_vk_is_vaachas_v2_type(a->type) ? ggml_vk_vaachas_integer_dot_usable(ctx->device) : ctx->device->integer_dot_signed;
     if (integer_dot_ok && (b->type == GGML_TYPE_F32 || b_bf16) && ggml_is_contiguous(b) &&
         (b->ne[1] * b->ne[0]) % (b_bf16 ? 8 : 4) == 0 && (swap_inputs || ggml_vk_src1_prec_allows_q8(dst)) &&
         ggml_vk_should_use_mmvq(ctx->device, a->ne[1], b->ne[indexed ? 2 : 1], b->ne[0], a->type)) {
