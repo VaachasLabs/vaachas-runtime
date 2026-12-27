@@ -5,7 +5,13 @@
 
 #include <cstdint>
 
-#if (defined(__AVX512F__) && defined(__AVX512BW__)) || (defined(__AVX2__) && defined(__FMA__))
+#if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
+#define VAACHAS_V2_BP_HAVE_NEON 1
+#else
+#define VAACHAS_V2_BP_HAVE_NEON 0
+#endif
+
+#if (defined(__AVX512F__) && defined(__AVX512BW__)) || (defined(__AVX2__) && defined(__FMA__)) || VAACHAS_V2_BP_HAVE_NEON
 #define VAACHAS_V2_BP_HAVE_KERNEL 1
 #else
 #define VAACHAS_V2_BP_HAVE_KERNEL 0

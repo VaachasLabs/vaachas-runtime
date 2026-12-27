@@ -1,6 +1,9 @@
 // Unit tests for the Vaachas v2 packed weight formats.
 
 #include "ggml.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+#include "ggml-cpp.h"
 
 #include <cmath>
 #include <cstdint>
@@ -408,9 +411,212 @@ bool test_vq4() {
     return ok;
 }
 
+struct repack_test_env {
+    ggml_backend_ptr backend;
+    ggml_backend_buffer_type_t cpu_buft = nullptr;
+    ggml_backend_buffer_type_t repack_buft = nullptr;
+};
+
+bool init_repack_test_env(repack_test_env & env) {
+    ggml_backend_load_all();
+    ggml_backend_dev_t dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
+    if (dev == nullptr) {
+        std::printf("vaachas repack: no CPU backend device\n");
+        return false;
+    }
+
+    env.backend.reset(ggml_backend_dev_init(dev, nullptr));
+    if (!env.backend) {
+        std::printf("vaachas repack: failed to initialize CPU backend\n");
+        return false;
+    }
+    env.cpu_buft = ggml_backend_get_default_buffer_type(env.backend.get());
+
+    ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(dev);
+    auto get_extra_bufts = (ggml_backend_dev_get_extra_bufts_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_dev_get_extra_bufts");
+    for (ggml_backend_buffer_type_t * it = get_extra_bufts ? get_extra_bufts(dev) : nullptr; it && *it; ++it) {
+        if (std::string(ggml_backend_buft_name(*it)) == "CPU_REPACK") {
+            env.repack_buft = *it;
+            break;
+        }
+    }
+    if (env.repack_buft == nullptr) {
+        std::printf("vaachas repack: CPU_REPACK buffer type unavailable\n");
+        return false;
+    }
+    return true;
+}
+
+float repack_test_activation(int i, int token) {
+    uint32_t h = uint32_t(i)*1664525u ^ uint32_t(token)*1013904223u ^ 0x9e3779b9u;
+    h ^= h >> 16;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    float x = float((h >> 8) & 0xffff)*(1.0f/32768.0f) - 1.0f;
+    if ((i + 29*token) % 211 == 0) {
+        x += 1.5f;
+    }
+    return x;
+}
+
+bool test_vt_repack_spec(const repack_test_env & env, const vt_spec & spec, int64_t tokens, bool & used_repack) {
+    constexpr int64_t rows = 37;
+    used_repack = false;
+
+    std::vector<uint8_t> weight_data(size_t(rows)*spec.row_bytes);
+    std::vector<float> weight_ref(size_t(rows)*spec.width);
+    for (int64_t r = 0; r < rows; ++r) {
+        std::vector<uint8_t> row = make_vt_row(spec, int(r%2));
+        std::memcpy(weight_data.data() + size_t(r)*spec.row_bytes, row.data(), spec.row_bytes);
+        ref_dequantize_vt(spec, row.data(), weight_ref.data() + size_t(r)*spec.width);
+    }
+
+    ggml_init_params wparams = {
+        /* .mem_size = */ ggml_tensor_overhead(),
+        /* .mem_base = */ nullptr,
+        /* .no_alloc = */ true,
+    };
+    ggml_context_ptr ctx_w(ggml_init(wparams));
+    if (!ctx_w) {
+        std::printf("FAIL %s repack weight context\n", spec.name);
+        return false;
+    }
+    ggml_tensor * w = ggml_new_tensor_2d(ctx_w.get(), spec.type, spec.width, rows);
+
+    if (env.repack_buft != nullptr) {
+        used_repack = ggml_backend_buft_get_alloc_size(env.repack_buft, w) != ggml_nbytes(w);
+    }
+    ggml_backend_buffer_type_t weight_buft = used_repack ? env.repack_buft : env.cpu_buft;
+    ggml_backend_buffer_ptr wbuf(ggml_backend_alloc_ctx_tensors_from_buft(ctx_w.get(), weight_buft));
+    if (!wbuf) {
+        std::printf("FAIL %s repack weight allocation\n", spec.name);
+        return false;
+    }
+    ggml_backend_tensor_set(w, weight_data.data(), 0, weight_data.size());
+
+    if (used_repack && w->extra == nullptr) {
+        std::printf("FAIL %s repack tensor traits missing\n", spec.name);
+        return false;
+    }
+
+    std::vector<float> xdata(size_t(spec.width)*tokens);
+    for (int64_t token = 0; token < tokens; ++token) {
+        for (int i = 0; i < spec.width; ++i) {
+            xdata[size_t(token)*spec.width + i] = repack_test_activation(i, int(token));
+        }
+    }
+
+    std::vector<double> ref(size_t(rows)*tokens, 0.0);
+    for (int64_t token = 0; token < tokens; ++token) {
+        for (int64_t r = 0; r < rows; ++r) {
+            double sum = 0.0;
+            for (int i = 0; i < spec.width; ++i) {
+                sum += double(weight_ref[size_t(r)*spec.width + i])*double(xdata[size_t(token)*spec.width + i]);
+            }
+            ref[size_t(token)*rows + r] = sum;
+        }
+    }
+
+    ggml_init_params params = {
+        /* .mem_size = */ 4*ggml_tensor_overhead() + ggml_graph_overhead(),
+        /* .mem_base = */ nullptr,
+        /* .no_alloc = */ true,
+    };
+    ggml_context_ptr ctx(ggml_init(params));
+    if (!ctx) {
+        std::printf("FAIL %s repack compute context\n", spec.name);
+        return false;
+    }
+    ggml_tensor * x = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, spec.width, tokens);
+    ggml_tensor * out = ggml_mul_mat(ctx.get(), w, x);
+    ggml_backend_buffer_ptr buf(ggml_backend_alloc_ctx_tensors_from_buft(ctx.get(), env.cpu_buft));
+    if (!buf) {
+        std::printf("FAIL %s repack compute allocation\n", spec.name);
+        return false;
+    }
+    ggml_backend_tensor_set(x, xdata.data(), 0, xdata.size()*sizeof(float));
+
+    if (!ggml_backend_supports_op(env.backend.get(), out)) {
+        std::printf("FAIL %s repack mul_mat unsupported n=%lld mode=%s\n", spec.name, (long long) tokens, used_repack ? "repack" : "control");
+        return false;
+    }
+
+    ggml_cgraph * gf = ggml_new_graph(ctx.get());
+    ggml_build_forward_expand(gf, out);
+    if (ggml_backend_graph_compute(env.backend.get(), gf) != GGML_STATUS_SUCCESS) {
+        std::printf("FAIL %s repack compute n=%lld mode=%s\n", spec.name, (long long) tokens, used_repack ? "repack" : "control");
+        return false;
+    }
+
+    std::vector<float> got(size_t(rows)*tokens);
+    ggml_backend_tensor_get(out, got.data(), 0, got.size()*sizeof(float));
+
+    double err2 = 0.0;
+    double ref2 = 0.0;
+    double max_abs = 0.0;
+    for (size_t i = 0; i < got.size(); ++i) {
+        const double diff = double(got[i]) - ref[i];
+        err2 += diff*diff;
+        ref2 += ref[i]*ref[i];
+        max_abs = std::max(max_abs, std::abs(diff));
+    }
+    const double nmse = ref2 > 0.0 ? err2/ref2 : err2;
+    std::printf("vaachas repack %s n=%lld mode=%s nmse=%.6g max_abs=%.6g\n",
+        spec.name, (long long) tokens, used_repack ? "repack" : "control", nmse, max_abs);
+
+    if (!(nmse <= 2e-3)) {
+        std::printf("FAIL %s repack nmse n=%lld mode=%s nmse=%.6g\n", spec.name, (long long) tokens, used_repack ? "repack" : "control", nmse);
+        return false;
+    }
+    return true;
+}
+
+bool test_vt_repack(bool require_repack, bool require_control) {
+    repack_test_env env;
+    if (!init_repack_test_env(env)) {
+        return !require_repack && !require_control;
+    }
+
+    bool ok = true;
+    bool all_repack = true;
+    bool all_control = true;
+    for (const vt_spec & spec : VT_SPECS) {
+        for (int64_t tokens : {1, 4, 7, 8}) {
+            bool used_repack = false;
+            const bool case_ok = test_vt_repack_spec(env, spec, tokens, used_repack);
+            ok = ok && case_ok;
+            all_repack = all_repack && used_repack;
+            all_control = all_control && !used_repack;
+        }
+    }
+
+    if (require_repack && !all_repack) {
+        std::printf("FAIL vaachas repack required but scalar control path was used\n");
+        ok = false;
+    }
+    if (require_control && !all_control) {
+        std::printf("FAIL vaachas scalar control required but repack path was used\n");
+        ok = false;
+    }
+    return ok;
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char ** argv) {
+    bool require_repack = false;
+    bool require_control = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--require-repack") {
+            require_repack = true;
+        } else if (std::string(argv[i]) == "--require-control") {
+            require_control = true;
+        } else {
+            std::printf("usage: %s [--require-repack|--require-control]\n", argv[0]);
+            return 1;
+        }
+    }
+
     int failures = 0;
 
     failures += !test_digit_vectors();
@@ -418,6 +624,7 @@ int main() {
         failures += !test_vt_spec(spec);
     }
     failures += !test_vq4();
+    failures += !test_vt_repack(require_repack, require_control);
 
     if (failures != 0) {
         std::printf("vaachas codec: %d test group(s) failed\n", failures);

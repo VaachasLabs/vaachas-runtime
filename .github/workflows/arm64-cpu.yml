@@ -23,7 +23,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake build-essential gcc-14 g++-14 ca-certificates python3
+          sudo apt-get install -y --no-install-recommends cmake build-essential gcc-14 g++-14 ca-certificates python3 python3-venv
           echo "CC=gcc-14" >> "$GITHUB_ENV"
           echo "CXX=g++-14" >> "$GITHUB_ENV"
 
@@ -76,7 +76,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./build-ci/bin/test-vaachas-codec 2>&1 | tee arm-ci-logs/codec.log
+          ./build-ci/bin/test-vaachas-codec --require-repack 2>&1 | tee arm-ci-logs/codec.log
+          VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/test-vaachas-codec --require-control 2>&1 | tee arm-ci-logs/codec-control.log
 
       - name: Run v2 ARM CPU operator oracle
         shell: bash
@@ -124,6 +125,131 @@ jobs:
           done
 
           exit "$failed"
+
+      - name: Synthetic Muse-Glimmer v2 end-to-end probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p arm-ci-logs synthetic-probe
+          python3 -m venv synthetic-probe/venv
+          synthetic-probe/venv/bin/python -m pip install numpy==2.5.5 > arm-ci-logs/synthetic-pip.log 2>&1
+          synthetic-probe/venv/bin/python scripts/vaachas-synthetic-probe.py synthetic-probe/vaachas-synthetic.gguf --vocab-size 64 --layers 4 2>&1 | tee arm-ci-logs/synthetic-generate.log
+          sha256sum synthetic-probe/vaachas-synthetic.gguf 2>&1 | tee arm-ci-logs/synthetic-sha256.txt
+          set +e
+          VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > arm-ci-logs/synthetic-control.out 2> arm-ci-logs/synthetic-control.err
+          echo "$?" > arm-ci-logs/synthetic-control.rc
+          ./build-ci/bin/llama-simple -m synthetic-probe/vaachas-synthetic.gguf -ngl 0 -n 8 '<t002><t003><t004>' > arm-ci-logs/synthetic-neon.out 2> arm-ci-logs/synthetic-neon.err
+          echo "$?" > arm-ci-logs/synthetic-neon.rc
+          set -e
+          cat arm-ci-logs/synthetic-control.rc arm-ci-logs/synthetic-neon.rc
+          python3 - <<'PY_SYNTH_CHECK' 2>&1 | tee arm-ci-logs/synthetic-check.log
+          import hashlib
+          import sys
+
+          expected_sha256 = 'a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86'
+          h = hashlib.sha256()
+          with open('synthetic-probe/vaachas-synthetic.gguf', 'rb') as f:
+              for chunk in iter(lambda: f.read(1024*1024), b''):
+                  h.update(chunk)
+          digest = h.hexdigest()
+          with open('arm-ci-logs/synthetic-control.rc', encoding='ascii') as f:
+              control_rc = int(f.read().strip())
+          with open('arm-ci-logs/synthetic-neon.rc', encoding='ascii') as f:
+              neon_rc = int(f.read().strip())
+          with open('arm-ci-logs/synthetic-control.out', 'rb') as f:
+              control_out = f.read()
+          with open('arm-ci-logs/synthetic-neon.out', 'rb') as f:
+              neon_out = f.read()
+          print('synthetic sha256={} expected={} control_rc={} neon_rc={} control_out={!r} neon_out={!r}'.format(
+              digest, expected_sha256, control_rc, neon_rc, control_out, neon_out))
+          if digest != expected_sha256 or control_rc != 0 or neon_rc != 0:
+              sys.exit(1)
+          if control_out != neon_out or len(control_out.strip()) <= 3:
+              print('synthetic greedy stdout differs between scalar control and NEON repack')
+              sys.exit(1)
+          print('synthetic greedy stdout matches scalar control byte-for-byte')
+          PY_SYNTH_CHECK
+
+      - name: Run v2 ARM CPU performance matrix
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p arm-ci-logs
+
+          run_perf() {
+            local mode="$1"
+            local type="$2"
+            local shape="$3"
+            local log="arm-ci-logs/perf-${mode}-${type}.log"
+            if [ "$mode" = "control" ]; then
+              VAACHAS_V2_DISABLE_REPACK=1 ./build-ci/bin/test-backend-ops perf -b CPU -o MUL_MAT -p "type_a=${type},type_b=f32,${shape}" > "$log" 2>&1
+            else
+              ./build-ci/bin/test-backend-ops perf -b CPU -o MUL_MAT -p "type_a=${type},type_b=f32,${shape}" > "$log" 2>&1
+            fi
+          }
+
+          for mode in control neon; do
+            run_perf "$mode" vt3w6656v2  'm=4096,n=[14],k=6656'
+            run_perf "$mode" vt3w4096v2  'm=6656,n=[14],k=4096'
+            run_perf "$mode" vt2w6656v2  'm=19968,n=[14],k=6656'
+            run_perf "$mode" vt2w19968v2 'm=6656,n=[14],k=19968'
+          done
+
+          python3 - <<'PY_PERF' 2>&1 | tee arm-ci-logs/perf-summary.txt
+          import re
+          import sys
+
+          ansi = re.compile(chr(27) + r'\[[0-9;]*m')
+          row_bytes = {
+              'vt3w6656v2':  (4392, 5328),
+              'vt3w4096v2':  (2712, 3288),
+              'vt2w6656v2':  (2824, 3448),
+              'vt2w19968v2': (8440, 10312),
+          }
+          results = {}
+          for mode in ('control', 'neon'):
+              for type_name in row_bytes:
+                  path = 'arm-ci-logs/perf-{}-{}.log'.format(mode, type_name)
+                  with open(path, encoding='utf-8', errors='replace') as f:
+                      text = ansi.sub('', f.read())
+                  for line in text.splitlines():
+                      match = re.search(r'MUL_MAT\((.*?)\):\s+(\d+) runs -\s+([0-9.]+) us/run', line)
+                      if not match:
+                          continue
+                      params, runs, time_us = match.groups()
+                      n_match = re.search(r'(?:^|,)n=(\d+)(?:,|$)', params)
+                      m_match = re.search(r'(?:^|,)m=(\d+)(?:,|$)', params)
+                      if n_match and m_match:
+                          results[(mode, type_name, int(n_match.group(1)))] = (float(time_us), int(m_match.group(1)), int(runs))
+
+          failures = []
+          print('mode/type/n control_us neon_us speedup frozen_GBps repacked_GBps control_rows neon_rows')
+          for type_name, (frozen_row, packed_row) in row_bytes.items():
+              for n in (1, 4):
+                  key_control = ('control', type_name, n)
+                  key_neon = ('neon', type_name, n)
+                  if key_control not in results or key_neon not in results:
+                      failures.append('{} n={}: missing perf result'.format(type_name, n))
+                      continue
+                  control_us, control_rows, control_runs = results[key_control]
+                  neon_us, neon_rows, neon_runs = results[key_neon]
+                  speedup = control_us/neon_us if neon_us > 0.0 else 0.0
+                  frozen_gbps = neon_rows*frozen_row/(neon_us*1e-6)/1e9 if neon_us > 0.0 else 0.0
+                  packed_gbps = neon_rows*packed_row/(neon_us*1e-6)/1e9 if neon_us > 0.0 else 0.0
+                  print('{} n={} {:.2f} {:.2f} {:.2f}x {:.2f} {:.2f} rows={}/{} runs={}/{}'.format(
+                      type_name, n, control_us, neon_us, speedup, frozen_gbps, packed_gbps,
+                      control_rows, neon_rows, control_runs, neon_runs))
+                  if control_rows != neon_rows:
+                      failures.append('{} n={}: row mismatch'.format(type_name, n))
+                  if speedup < 3.0:
+                      failures.append('{} n={}: speedup {:.2f}x below 3.00x gate'.format(type_name, n, speedup))
+
+          if failures:
+              for failure in failures:
+                  print('PERF-GATE-FAIL:', failure)
+              sys.exit(1)
+          print('PERF-GATE-PASS: all VT production-shape decode cases are at least 3x scalar')
+          PY_PERF
 
       - name: Run broad ARM CPU smoke
         shell: bash

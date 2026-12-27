@@ -77,11 +77,17 @@ static bool vaachas_v2_q16_disabled() {
 }
 
 static bool vaachas_v2_q8_enabled() {
-#if defined(__AVX512BF16__) || defined(__AVX512F__) || !defined(__AVX2__)
-    // the q8-packed repack format is only consumed by the avx2 q8 kernels;
-    // avx-512 and scalar modules always use the pos/neg bitplane format
+#if defined(__AVX512BF16__) || defined(__AVX512F__)
+    // avx-512 modules always use the pos/neg bitplane format
+    return false;
+#elif VAACHAS_V2_BP_HAVE_NEON
+    static const char * env = getenv("VAACHAS_V2_Q8");
+    static const bool enabled = !(env && (strcmp(env, "0") == 0 || strcmp(env, "false") == 0 || strcmp(env, "FALSE") == 0)) && !vaachas_v2_q16_disabled();
+    return enabled;
+#elif !defined(__AVX2__)
     return false;
 #else
+    // the q8-packed repack format is consumed by the avx2 q8 kernels only when requested
     static const char * env = getenv("VAACHAS_V2_Q8");
     static const bool enabled = env && strcmp(env, "0") != 0 && strcmp(env, "false") != 0 && strcmp(env, "FALSE") != 0 && !vaachas_v2_q16_disabled();
     return enabled;
@@ -574,6 +580,151 @@ static float vaachas_v2_bitplane_row_dot_q8_avx2(const uint8_t * GGML_RESTRICT r
 }
 #else
 #define VAACHAS_V2_BP_HAVE_AVX2 0
+#endif
+
+#if VAACHAS_V2_BP_HAVE_NEON
+static float vaachas_v2_bitplane_row_dot_scalar(const uint8_t * GGML_RESTRICT row, const float * GGML_RESTRICT y, const vaachas_v2_bp_spec & spec) {
+    const int mask_bytes = spec.nplanes*VT_V2_GROUPS_PER_SUPERBLOCK*spec.mask_unit_bytes;
+    const uint8_t * superblocks = row + 8*spec.nplanes;
+    float totals[VT_V2_GROUPS_PER_SUPERBLOCK] = {};
+
+    float cmin[4] = {};
+    float cstep[4] = {};
+    for (int p = 0; p < spec.nplanes; ++p) {
+        cmin[p] = vaachas_v2_bp_load_f32le(row + 4*p);
+        cstep[p] = vaachas_v2_bp_load_f32le(row + 4*spec.nplanes + 4*p);
+    }
+
+    for (int sb = 0; sb < spec.nsb; ++sb) {
+        const uint8_t * block = superblocks + sb*spec.packed_sb_bytes;
+        const uint8_t * coeff = block + mask_bytes;
+        for (int p = 0; p < spec.nplanes; ++p) {
+            for (int g = 0; g < VT_V2_GROUPS_PER_SUPERBLOCK; ++g) {
+                const int unit = p*VT_V2_GROUPS_PER_SUPERBLOCK + g;
+                const float c = cmin[p] + (float) coeff[unit]*cstep[p];
+                const uint8_t * pos = block + unit*spec.mask_unit_bytes;
+                const uint8_t * neg = pos + spec.group/8;
+                const float * ygroup = y + sb*VT_V2_GROUPS_PER_SUPERBLOCK*spec.group + g*spec.group;
+                float sum = 0.0f;
+                for (int i = 0; i < spec.group; ++i) {
+                    const uint8_t bit = uint8_t(1u << (i%8));
+                    if (pos[i/8] & bit) {
+                        sum += ygroup[i];
+                    } else if (neg[i/8] & bit) {
+                        sum -= ygroup[i];
+                    }
+                }
+                totals[g] += c*sum;
+            }
+        }
+    }
+    return (totals[0] + totals[1]) + (totals[2] + totals[3]);
+}
+
+static float vaachas_v2_bitplane_row_dot_q16_scalar(const uint8_t * GGML_RESTRICT row, const int16_t * GGML_RESTRICT qact, const float * GGML_RESTRICT qscales, const vaachas_v2_bp_spec & spec) {
+    const int mask_bytes = spec.nplanes*VT_V2_GROUPS_PER_SUPERBLOCK*spec.mask_unit_bytes;
+    const uint8_t * superblocks = row + 8*spec.nplanes;
+    float totals[VT_V2_GROUPS_PER_SUPERBLOCK] = {};
+
+    float cmin[4] = {};
+    float cstep[4] = {};
+    for (int p = 0; p < spec.nplanes; ++p) {
+        cmin[p] = vaachas_v2_bp_load_f32le(row + 4*p);
+        cstep[p] = vaachas_v2_bp_load_f32le(row + 4*spec.nplanes + 4*p);
+    }
+
+    for (int sb = 0; sb < spec.nsb; ++sb) {
+        const uint8_t * block = superblocks + sb*spec.packed_sb_bytes;
+        const uint8_t * coeff = block + mask_bytes;
+        for (int p = 0; p < spec.nplanes; ++p) {
+            for (int g = 0; g < VT_V2_GROUPS_PER_SUPERBLOCK; ++g) {
+                const int unit = p*VT_V2_GROUPS_PER_SUPERBLOCK + g;
+                const float c = cmin[p] + (float) coeff[unit]*cstep[p];
+                const uint8_t * pos = block + unit*spec.mask_unit_bytes;
+                const uint8_t * neg = pos + spec.group/8;
+                const int group_index = sb*VT_V2_GROUPS_PER_SUPERBLOCK + g;
+                const int16_t * qgroup = qact + group_index*spec.group;
+                int32_t isum = 0;
+                for (int i = 0; i < spec.group; ++i) {
+                    const uint8_t bit = uint8_t(1u << (i%8));
+                    if (pos[i/8] & bit) {
+                        isum += qgroup[i];
+                    } else if (neg[i/8] & bit) {
+                        isum -= qgroup[i];
+                    }
+                }
+                totals[g] += c*qscales[group_index]*(float) isum;
+            }
+        }
+    }
+    return (totals[0] + totals[1]) + (totals[2] + totals[3]);
+}
+
+template <int digit>
+static inline int8x16_t vaachas_v2_q8_digit16_neon(uint8x16_t packed) {
+    uint8x16_t shifted = packed;
+    if constexpr (digit != 0) {
+        shifted = vshrq_n_u8(packed, 2*digit);
+    }
+    return vreinterpretq_s8_u8(vandq_u8(shifted, vdupq_n_u8(3)));
+}
+
+static inline int32_t vaachas_v2_q8_dot64_unit_neon(const uint8_t * GGML_RESTRICT packed, const int8_t * GGML_RESTRICT qgroup, int32_t qsum) {
+    const uint8x16_t x = vld1q_u8(packed);
+    int32x4_t acc = vdupq_n_s32(0);
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<0>(x), vld1q_s8(qgroup));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<1>(x), vld1q_s8(qgroup + 16));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<2>(x), vld1q_s8(qgroup + 32));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<3>(x), vld1q_s8(qgroup + 48));
+    return vaddvq_s32(acc) - qsum;
+}
+
+static inline int32_t vaachas_v2_q8_dot128_unit_neon(const uint8_t * GGML_RESTRICT packed, const int8_t * GGML_RESTRICT qgroup, int32_t qsum) {
+    const uint8x16_t x0 = vld1q_u8(packed);
+    const uint8x16_t x1 = vld1q_u8(packed + 16);
+    int32x4_t acc = vdupq_n_s32(0);
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<0>(x0), vld1q_s8(qgroup));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<0>(x1), vld1q_s8(qgroup + 16));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<1>(x0), vld1q_s8(qgroup + 32));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<1>(x1), vld1q_s8(qgroup + 48));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<2>(x0), vld1q_s8(qgroup + 64));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<2>(x1), vld1q_s8(qgroup + 80));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<3>(x0), vld1q_s8(qgroup + 96));
+    acc = vdotq_s32(acc, vaachas_v2_q8_digit16_neon<3>(x1), vld1q_s8(qgroup + 112));
+    return vaddvq_s32(acc) - qsum;
+}
+
+static float vaachas_v2_bitplane_row_dot_q8_neon(const uint8_t * GGML_RESTRICT row, const int8_t * GGML_RESTRICT qact, const float * GGML_RESTRICT qscales, const int32_t * GGML_RESTRICT qsums, const vaachas_v2_bp_spec & spec) {
+    const int mask_bytes = spec.nplanes*VT_V2_GROUPS_PER_SUPERBLOCK*spec.mask_unit_bytes;
+    const uint8_t * superblocks = row + 8*spec.nplanes;
+    float totals[VT_V2_GROUPS_PER_SUPERBLOCK] = {};
+
+    float cmin[4] = {};
+    float cstep[4] = {};
+    for (int p = 0; p < spec.nplanes; ++p) {
+        cmin[p] = vaachas_v2_bp_load_f32le(row + 4*p);
+        cstep[p] = vaachas_v2_bp_load_f32le(row + 4*spec.nplanes + 4*p);
+    }
+
+    for (int sb = 0; sb < spec.nsb; ++sb) {
+        const uint8_t * block = superblocks + sb*spec.packed_sb_bytes;
+        const uint8_t * coeff = block + mask_bytes;
+        for (int p = 0; p < spec.nplanes; ++p) {
+            for (int g = 0; g < VT_V2_GROUPS_PER_SUPERBLOCK; ++g) {
+                const int unit = p*VT_V2_GROUPS_PER_SUPERBLOCK + g;
+                const float c = cmin[p] + (float) coeff[unit]*cstep[p];
+                const uint8_t * packed = block + unit*spec.mask_unit_bytes;
+                const int group_index = sb*VT_V2_GROUPS_PER_SUPERBLOCK + g;
+                const int8_t * qgroup = qact + group_index*spec.group;
+                const int32_t isum = spec.group == 128
+                    ? vaachas_v2_q8_dot128_unit_neon(packed, qgroup, qsums[group_index])
+                    : vaachas_v2_q8_dot64_unit_neon(packed, qgroup, qsums[group_index]);
+                totals[g] += c*qscales[group_index]*(float) isum;
+            }
+        }
+    }
+    return (totals[0] + totals[1]) + (totals[2] + totals[3]);
+}
 #endif
 
 static void vaachas_v2_quantize_q16_group(const float * GGML_RESTRICT x, int16_t * GGML_RESTRICT q, float * GGML_RESTRICT scale, int group) {
@@ -1597,6 +1748,19 @@ class tensor_traits_vaachas_v2_bitplane : public tensor_traits_base {
                             const float * qscales = (const float *) ((const char *) qact + q16_row_stride);
                             *(float *) (out + r*nb0) = vaachas_v2_bitplane_row_dot_q16_avx2(row, qact, qscales, spec);
                         }
+#elif VAACHAS_V2_BP_HAVE_NEON
+                        if (disable_q16) {
+                            *(float *) (out + r*nb0) = vaachas_v2_bitplane_row_dot_scalar(row, y, spec);
+                        } else if (use_q8) {
+                            const int8_t * qact = (const int8_t *) ((const char *) params->wdata + (i11 + i12*ne11)*q8_token_stride);
+                            const float * qscales = (const float *) ((const char *) qact + q8_row_stride);
+                            const int32_t * qsums = (const int32_t *) ((const char *) qscales + q8_scale_stride);
+                            *(float *) (out + r*nb0) = vaachas_v2_bitplane_row_dot_q8_neon(row, qact, qscales, qsums, spec);
+                        } else {
+                            const int16_t * qact = (const int16_t *) ((const char *) params->wdata + (i11 + i12*ne11)*q16_token_stride);
+                            const float * qscales = (const float *) ((const char *) qact + q16_row_stride);
+                            *(float *) (out + r*nb0) = vaachas_v2_bitplane_row_dot_q16_scalar(row, qact, qscales, spec);
+                        }
 #else
                         GGML_UNUSED(row);
                         GGML_UNUSED(y);
@@ -1722,7 +1886,7 @@ class tensor_traits_vaachas_v2_bitplane : public tensor_traits_base {
 bool vaachas_v2_bitplane_available() {
 #if VAACHAS_V2_BP_HAVE_KERNEL
     static const bool disabled = getenv("VAACHAS_V2_DISABLE_REPACK") != nullptr;
-    return !disabled && (ggml_cpu_has_avx512() || ggml_cpu_has_avx2());
+    return !disabled && (ggml_cpu_has_avx512() || ggml_cpu_has_avx2() || (ggml_cpu_has_neon() && ggml_cpu_has_dotprod()));
 #else
     return false;
 #endif
