@@ -248,25 +248,25 @@ jobs:
           set -uo pipefail
           set +e
           mkdir -p metal-ci-logs
-          ./build-ci/bin/test-backend-ops test -b MTL0 -o MUL_MAT_HADAMARD -p 'k=4096' > metal-ci-logs/fwht-4096.log 2>&1
+          ./build-ci/bin/test-backend-ops test -b MTL0 -o MUL_MAT_HADAMARD -p 'k=(512|4096),' > metal-ci-logs/fwht-prodwidth.log 2>&1
           rc=$?
-          echo "$rc" > metal-ci-logs/fwht-4096.rc
-          cat metal-ci-logs/fwht-4096.log
+          echo "$rc" > metal-ci-logs/fwht-prodwidth.rc
+          cat metal-ci-logs/fwht-prodwidth.log
           python3 - <<'PY_FWHT_CHECK'
           import re
           import sys
 
           ansi = re.compile(chr(27) + r'\[[0-9;]*m')
-          with open("metal-ci-logs/fwht-4096.log", encoding="utf-8", errors="replace") as f:
+          with open("metal-ci-logs/fwht-prodwidth.log", encoding="utf-8", errors="replace") as f:
               lines = [ansi.sub("", line) for line in f]
           rows = [line for line in lines if line.startswith("  MUL_MAT_HADAMARD(")]
           unsupported = sum("not supported" in line for line in rows)
           ok = sum(re.search(r"\bOK\b", line) is not None for line in rows)
           failed = sum(re.search(r"\bFAIL\b", line) is not None for line in rows)
-          with open("metal-ci-logs/fwht-4096.rc", encoding="ascii") as f:
+          with open("metal-ci-logs/fwht-prodwidth.rc", encoding="ascii") as f:
               rc = int(f.read().strip())
-          print("fwht-4096 rows={} ok={} unsupported={} failed={} rc={} expected=3".format(len(rows), ok, unsupported, failed, rc))
-          if len(rows) != 3 or ok != 3 or unsupported or failed or rc != 0:
+          print("fwht-prodwidth rows={} ok={} unsupported={} failed={} rc={} expected=7".format(len(rows), ok, unsupported, failed, rc))
+          if len(rows) != 7 or ok != 7 or unsupported or failed or rc != 0:
               sys.exit(1)
           PY_FWHT_CHECK
 
