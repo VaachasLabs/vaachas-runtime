@@ -14,6 +14,12 @@ extern "C" {
 struct ggml_tensor;
 struct ggml_cgraph;
 
+static inline bool ggml_metal_type_is_vaachas_v2(enum ggml_type type) {
+    return type == GGML_TYPE_VT3W6656_V2 || type == GGML_TYPE_VT3W4096_V2 ||
+           type == GGML_TYPE_VT2W6656_V2 || type == GGML_TYPE_VT2W19968_V2 ||
+           type == GGML_TYPE_VQ4G128_V2;
+}
+
 enum ggml_mem_range_type {
     MEM_RANGE_TYPE_SRC = 0,
     MEM_RANGE_TYPE_DST = 1,

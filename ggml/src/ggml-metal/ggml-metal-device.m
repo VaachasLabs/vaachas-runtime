@@ -132,6 +132,7 @@ int ggml_metal_pipeline_max_theads_per_threadgroup(struct ggml_metal_pipeline_wi
     X(FA_VEC_Q5_1,     fa_vec_q5_1)    \
     X(FA_VEC_Q8_0,     fa_vec_q8_0)    \
     X(MUL_MV,          mul_mv)         \
+    X(VAACHAS_V2,      vaachas_v2)     \
     X(MUL_MV_MMA,      mul_mv_mma)     \
     X(MUL_MM,          mul_mm)         \
     X(MUL_MM_TENSOR,   mul_mm_tensor)  \
@@ -1540,6 +1541,10 @@ static bool ggml_metal_supports_mul_mat_src1_prec(const struct ggml_tensor * op,
     return true;
 }
 
+static bool ggml_metal_vaachas_v2_enabled(void) {
+    return getenv("GGML_METAL_DISABLE_VAACHAS") == NULL;
+}
+
 static bool ggml_metal_supports_mul_mat_op(
         bool has_simdgroup_reduction,
         const struct ggml_tensor * op,
@@ -1547,6 +1552,16 @@ static bool ggml_metal_supports_mul_mat_op(
         bool mm_path) {
     if (!has_simdgroup_reduction) {
         return false;
+    }
+
+    if (ggml_metal_type_is_vaachas_v2(op->src[0]->type)) {
+        return ggml_metal_vaachas_v2_enabled() &&
+               op->src[1]->type == GGML_TYPE_F32 &&
+               !ggml_is_transposed(op->src[0]) &&
+               !ggml_is_transposed(op->src[1]) &&
+               ggml_is_contiguous_rows(op->src[0]) &&
+               ggml_is_contiguous_rows(op->src[1]) &&
+               op->src[0]->ne[0] == ggml_blck_size(op->src[0]->type);
     }
 
     if (op->src[0]->type == GGML_TYPE_F8_E4M3) {
@@ -1574,6 +1589,9 @@ static bool ggml_metal_supports_mul_mat_op(
 }
 
 static bool ggml_metal_supports_cpy_type(enum ggml_type tsrc, enum ggml_type tdst) {
+    if (ggml_metal_type_is_vaachas_v2(tsrc)) {
+        return ggml_metal_vaachas_v2_enabled() && (tdst == tsrc || tdst == GGML_TYPE_F32);
+    }
     if (tsrc == GGML_TYPE_F8_E4M3) {
         return tdst == GGML_TYPE_F8_E4M3 ||
             tdst == GGML_TYPE_F32 ||
@@ -2089,11 +2107,17 @@ bool ggml_metal_device_supports_op(ggml_metal_device_t dev, const struct ggml_te
         case GGML_OP_CPY:
         case GGML_OP_DUP:
         case GGML_OP_CONT:
+            if (ggml_metal_type_is_vaachas_v2(op->src[0]->type)) {
+                return ggml_metal_supports_cpy_type(op->src[0]->type, op->type) && ggml_is_contiguous_rows(op->src[0]);
+            }
             return ggml_metal_supports_cpy_type(op->src[0]->type, op->type);
         case GGML_OP_SET:
             return ggml_metal_supports_cpy_type(op->src[0]->type, op->type) &&
                    ggml_metal_supports_cpy_type(op->src[1]->type, op->type);
         case GGML_OP_GET_ROWS:
+            if (ggml_metal_type_is_vaachas_v2(op->src[0]->type)) {
+                return ggml_metal_vaachas_v2_enabled() && ggml_is_contiguous_rows(op->src[0]);
+            }
             return op->src[0]->type != GGML_TYPE_TQ1_0;
         case GGML_OP_SET_ROWS:
             {

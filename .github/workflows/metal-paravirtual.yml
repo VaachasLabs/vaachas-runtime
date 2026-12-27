@@ -153,6 +153,97 @@ jobs:
           cat metal-ci-logs/baseline-q4_0-mulmat.log
           exit 0
 
+      - name: Vaachas v2 Metal operator matrix
+        run: |
+          set -uo pipefail
+          mkdir -p metal-ci-logs/operators
+          types="vt3w6656v2 vt3w4096v2 vt2w6656v2 vt2w19968v2 vq4g128v2"
+          for type in $types; do
+            for op in MUL_MAT GET_ROWS CPY; do
+              log="metal-ci-logs/operators/${op}-${type}.log"
+              ./build-ci/bin/test-backend-ops test -b MTL0 -o "$op" -p "$type" > "$log" 2>&1
+              rc=$?
+              echo "$rc" > "metal-ci-logs/operators/${op}-${type}.rc"
+              cat "$log"
+            done
+          done
+          python3 - <<'PY_OPERATOR_SUMMARY'
+          import os
+          import re
+          import sys
+
+          ansi = re.compile(chr(27) + r'\[[0-9;]*m')
+          types = "vt3w6656v2 vt3w4096v2 vt2w6656v2 vt2w19968v2 vq4g128v2".split()
+          expected = {
+              "MUL_MAT": 14,
+              "GET_ROWS": 1,
+              "CPY": 2,
+          }
+
+          hard_fail = False
+          lines_out = []
+          for type_name in types:
+              for op in ("MUL_MAT", "GET_ROWS", "CPY"):
+                  want = 3 if op == "GET_ROWS" and type_name == "vq4g128v2" else expected[op]
+                  stem = "metal-ci-logs/operators/{}-{}".format(op, type_name)
+                  with open(stem + ".log", encoding="utf-8", errors="replace") as f:
+                      lines = [ansi.sub("", line.rstrip("\n")) for line in f]
+                  rows = [line for line in lines if line.startswith("  " + op + "(")]
+                  unsupported = sum("not supported" in line for line in rows)
+                  ok = sum(re.search(r"\bOK\b", line) is not None for line in rows)
+                  failed = sum(re.search(r"\bFAIL\b", line) is not None for line in rows)
+                  other = len(rows) - unsupported - ok - failed
+                  missing = want - len(rows)
+                  with open(stem + ".rc", encoding="ascii") as f:
+                      rc = int(f.read().strip())
+
+                  status = "execute-pass"
+                  if failed or other or missing or (rc != 0 and ok > 0):
+                      status = "FAIL"
+                      hard_fail = True
+                  elif unsupported == want:
+                      status = "feature-gate-out"
+                  elif ok != want:
+                      status = "FAIL"
+                      hard_fail = True
+
+                  lines_out.append("{} {}: {} (execute-ok={} unsupported={} failed={} other={} missing={} rc={})".format(
+                      op, type_name, status, ok, unsupported, failed, other, missing, rc))
+
+          summary = "\n".join(lines_out) + "\n"
+          with open("metal-ci-logs/operators/summary.txt", "w", encoding="utf-8") as f:
+              f.write(summary)
+          print(summary, end="")
+          if hard_fail:
+              sys.exit(1)
+          PY_OPERATOR_SUMMARY
+
+      - name: Vaachas Metal kill-switch probe
+        run: |
+          set -uo pipefail
+          mkdir -p metal-ci-logs
+          : > metal-ci-logs/kill-switch.log
+          types="vt3w6656v2 vt3w4096v2 vt2w6656v2 vt2w19968v2 vq4g128v2"
+          for type in $types; do
+            GGML_METAL_DISABLE_VAACHAS=1 ./build-ci/bin/test-backend-ops support -b MTL0 -o MUL_MAT -p "$type" >> metal-ci-logs/kill-switch.log 2>&1
+            echo "$?" > "metal-ci-logs/kill-switch-${type}.rc"
+          done
+          cat metal-ci-logs/kill-switch.log
+          python3 - <<'PY_KILL_SWITCH_CHECK'
+          import re
+          import sys
+
+          ansi = re.compile(chr(27) + r'\[[0-9;]*m')
+          with open("metal-ci-logs/kill-switch.log", encoding="utf-8", errors="replace") as f:
+              lines = [ansi.sub("", line) for line in f]
+          rows = [line for line in lines if line.startswith("  MUL_MAT(")]
+          unsupported = sum("NOT SUPPORTED" in line for line in rows)
+          supported = sum(re.search(r"\bSUPPORTED\b", line) is not None and "NOT SUPPORTED" not in line for line in rows)
+          print("kill-switch rows={} unsupported={} supported={} expected=70".format(len(rows), unsupported, supported))
+          if len(rows) != 70 or unsupported != 70 or supported != 0:
+              sys.exit(1)
+          PY_KILL_SWITCH_CHECK
+
       - name: Upload paravirtual Metal evidence
         if: always()
         uses: actions/upload-artifact@v4
