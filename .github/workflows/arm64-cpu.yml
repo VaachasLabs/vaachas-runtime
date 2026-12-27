@@ -1,0 +1,137 @@
+name: arm64-cpu
+
+on:
+  push:
+    branches:
+      - cross-arch
+      - main
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: arm64-cpu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arm64-cpu:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake build-essential ca-certificates python3
+
+      - name: Capture ARM host inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p arm-ci-logs
+          {
+            echo "uname:"
+            uname -a
+            echo
+            echo "lscpu:"
+            lscpu
+            echo
+            echo "cpuinfo first processor:"
+            sed -n '1,80p' /proc/cpuinfo
+            echo
+            echo "memory:"
+            free -h
+            echo
+            echo "compilers:"
+            cc --version | head -1
+            c++ --version | head -1
+            cmake --version | head -1
+          } 2>&1 | tee arm-ci-logs/host-inventory.txt
+
+      - name: Configure ARM CPU build
+        run: |
+          cmake -S . -B build-ci \
+            -DGGML_NATIVE=OFF \
+            -DGGML_BACKEND_DL=ON \
+            -DGGML_CPU_ALL_VARIANTS=ON \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_TESTS=ON
+
+      - name: Build backend oracle binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p arm-ci-logs
+          cmake --build build-ci -j4 --target test-backend-ops 2>&1 | tee arm-ci-logs/build-test-backend-ops.log
+          cmake --build build-ci -j4 --target test-vaachas-codec 2>&1 | tee arm-ci-logs/build-test-vaachas-codec.log
+          cmake --build build-ci -j4 --target llama-simple 2>&1 | tee arm-ci-logs/build-llama-simple.log
+          find build-ci -maxdepth 3 -type f \( -name 'libggml-cpu*.so' -o -name 'test-backend-ops' -o -name 'test-vaachas-codec' -o -name 'llama-simple' \) -print | sort | tee arm-ci-logs/build-artifacts.txt
+
+      - name: Run codec oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./build-ci/bin/test-vaachas-codec 2>&1 | tee arm-ci-logs/codec.log
+
+      - name: Run v2 ARM CPU operator oracle
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p arm-ci-logs
+
+          run_case() {
+            local name="$1"
+            shift
+            local rc=0
+            if ./build-ci/bin/test-backend-ops test -b CPU "$@" > "arm-ci-logs/${name}.log" 2>&1; then
+              rc=0
+            else
+              rc=$?
+            fi
+            echo "$rc" > "arm-ci-logs/${name}.rc"
+          }
+
+          run_type() {
+            local t="$1"
+            run_case "mulmat-${t}" -j 2 -o MUL_MAT -p "type_a=${t}"
+            run_case "cpy-${t}" -j 2 -o CPY -p "type_src=${t}"
+            run_case "getrows-${t}" -j 2 -o GET_ROWS -p "type=${t}"
+            if [ "$t" = "vq4g128v2" ]; then
+              run_case "getrows-after-mulmat-${t}" -j 2 -o ADD -p "type=${t}"
+            fi
+          }
+
+          for t in vt3w6656v2 vt3w4096v2 vt2w6656v2 vt2w19968v2 vq4g128v2; do
+            run_type "$t"
+          done
+
+          failed=0
+          for rcfile in arm-ci-logs/*.rc; do
+            rc="$(cat "$rcfile")"
+            echo "$(basename "$rcfile")=$rc"
+            if [ "$rc" != "0" ]; then
+              failed=1
+            fi
+          done
+
+          for log in arm-ci-logs/mulmat-*.log arm-ci-logs/cpy-*.log arm-ci-logs/getrows-*.log; do
+            echo "$(basename "$log"): $(grep 'tests passed' "$log" | tail -1 | tr -d '\r')"
+          done
+
+          exit "$failed"
+
+      - name: Run broad ARM CPU smoke
+        shell: bash
+        run: ./build-ci/bin/test-backend-ops test -b CPU -j 4 -o MUL_MAT,GET_ROWS,CPY 2>&1 | tee arm-ci-logs/broad-cpu-smoke.log
+
+      - name: Check backend operator grouping
+        run: ./build-ci/bin/test-backend-ops --check-groups 2>&1 | tee arm-ci-logs/check-groups.log
+
+      - name: Upload ARM CPU evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-cpu-evidence
+          path: arm-ci-logs/
+          if-no-files-found: error
