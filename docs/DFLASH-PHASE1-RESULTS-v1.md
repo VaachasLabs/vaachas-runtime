@@ -1,5 +1,7 @@
 # DFlash Phase 1 hidden-state similarity results v1
 
+Superseded as the authoritative numerical reference by `DFLASH-PHASE1-RESULTS-v2.md`. The v1 mixed-backend measurements remain corroborating evidence; v2 adds the CPU-only BF16 control and shows that the Phase 1 conclusion is unchanged.
+
 Date: 2026-12-27
 Branch: `dflash-spike`
 Runtime probe commit: `3aff014f40d2b3ffc0629afa02f073e245b2ec62`
