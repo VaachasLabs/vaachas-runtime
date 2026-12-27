@@ -132,7 +132,7 @@ jobs:
           set -euo pipefail
           mkdir -p arm-ci-logs synthetic-probe
           python3 -m venv synthetic-probe/venv
-          synthetic-probe/venv/bin/python -m pip install numpy==2.5.5 > arm-ci-logs/synthetic-pip.log 2>&1
+          synthetic-probe/venv/bin/python -m pip install numpy==2.5.5 pyyaml==6.0.5 > arm-ci-logs/synthetic-pip.log 2>&1
           synthetic-probe/venv/bin/python scripts/vaachas-synthetic-probe.py synthetic-probe/vaachas-synthetic.gguf --vocab-size 64 --layers 4 2>&1 | tee arm-ci-logs/synthetic-generate.log
           sha256sum synthetic-probe/vaachas-synthetic.gguf 2>&1 | tee arm-ci-logs/synthetic-sha256.txt
           set +e
