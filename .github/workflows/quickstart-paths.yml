@@ -126,7 +126,7 @@ jobs:
           pkill -f 'vaachas-cpu-runtime/llama-server' 2>/dev/null || true
           sleep 3
           bash packaging/vaachas-quickstart.sh --cpu --dir "$HOME/qstest" --spec ngram 2>&1 | tee qs-spec-run.log
-          grep -q -- '--spec-type ngram-cache' qs-spec-run.log || { echo "the spec flag was not wired into the server launch command"; exit 1; }
+          grep -q -E -- '(--spec ngram|--spec-type ngram-cache)' qs-spec-run.log || { echo "the spec flag was not wired into the server launch command"; exit 1; }
           for i in $(seq 1 60); do
             curl -sf -o /dev/null http://127.0.0.1:8080/health && break
             sleep 2
@@ -137,6 +137,15 @@ jobs:
           # and produces nonempty completions.
           curl -s http://127.0.0.1:8080/completion -H 'Content-Type: application/json'             -d '{"prompt":"<t002><t003><t004>","n_predict":8,"temperature":0}' > spec-probe.json
           python3 -c "import json; d=json.load(open('spec-probe.json')); assert d.get('content'), 'empty completion from spec lane'; print('spec lane completion ok')"
+
+      - name: Check the dflash quickstart gate on CPU
+        run: |
+          # dflash is CUDA-only in the quickstart release lane. On the CPU runner
+          # it must fail closed before any large download starts.
+          if bash packaging/vaachas-quickstart.sh --cpu --dir "$HOME/qstest-dflash" --spec dflash --no-launch > qs-dflash-gate.log 2>&1; then
+            echo "dflash unexpectedly ran in the CPU quickstart lane"; cat qs-dflash-gate.log; exit 1
+          fi
+          grep -q -- 'supported by the quickstart only in the NVIDIA CUDA lane' qs-dflash-gate.log || { echo "missing dflash CPU gate diagnostic"; cat qs-dflash-gate.log; exit 1; }
 
       - name: Show quickstart evidence
         if: always()

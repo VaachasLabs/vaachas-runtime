@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Vaachas Ternary 1.0 30B - one-command quickstart
 # Platforms: Linux x86-64 (incl. WSL2), macOS Apple Silicon (M1+)
-# Usage:  bash vaachas-quickstart.sh [--cpu] [--gpu] [--mm] [--no-launch] [--dir PATH] [--spec none|ngram]
-#   --spec ngram  opt into ngram-cache speculative decoding for the single-user np=1 server lane
-#   note: speculative decoding can change output phrasing run-to-run
+# Usage:  bash vaachas-quickstart.sh [--cpu] [--gpu] [--mm] [--no-launch] [--dir PATH] [--spec none|ngram|dflash]
+#   --spec ngram   opt into ngram-cache speculative decoding for the single-user np=1 server lane
+#   --spec dflash  experimental DFlash opt-in; quality validation pending; greedy bitwise stability not guaranteed
 #
 # Source of truth: packaging/vaachas-quickstart.sh in github.com/VaachasLabs/vaachas-runtime
 # The *_PKG_SHA256 values below are patched by the publish-release workflow at
@@ -18,8 +18,10 @@ CPU_PKG_SHA256="52c5ecfd095b0d15bd2adbce7d59857cca71a8eb24d9f52141ad35f137eb8fd4
 MACOS_PKG_SHA256="054a4a3c17b758a86abcaf4a42e3356646de522fff88056c9d9bf891eedc36c0"
 MODEL_SHA256="2f7e000ce786c7af77b57aa87d467def964ab163f0cafc3ba3f49c4751f679c6"
 MMPROJ_SHA256="44a077021f6f10132d6b3d1d5d2da60474b7177c74ee21c7a6fcfa5856abd790"
+DFLASH_SHA256="b261158ba7a3944c723da189adaa5f0f92fefe71310b4e7ae4bdd96c02331235"
 MODEL_URL_FILE="vaachas-ternary-30b.gguf"
 MMPROJ_URL_FILE="mmproj-vaachas-ternary-30b.gguf"
+DFLASH_URL_FILE="dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf"
 
 MODE="auto"; WANT_MM=0; LAUNCH=1; DEST="$HOME/vaachas"; SPEC=none
 while [ $# -gt 0 ]; do
@@ -35,8 +37,8 @@ while [ $# -gt 0 ]; do
   esac; shift 2>/dev/null || true
 done
 case "$SPEC" in
-  none|ngram) ;;
-  *) echo "--spec must be one of: none ngram"; exit 1;;
+  none|ngram|dflash) ;;
+  *) echo "--spec must be one of: none ngram dflash"; exit 1;;
 esac
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -66,7 +68,9 @@ fi
 # with a small synthetic model; never needed for normal use)
 MODEL_FILE="${VAACHAS_QS_MODEL_FILE:-$MODEL_URL_FILE}"
 MMPROJ_FILE="${VAACHAS_QS_MMPROJ_FILE:-$MMPROJ_URL_FILE}"
+DFLASH_FILE="${VAACHAS_QS_DFLASH_FILE:-$DFLASH_URL_FILE}"
 if [ -n "${VAACHAS_QS_MODEL_SHA256:-}" ]; then MODEL_SHA256="$VAACHAS_QS_MODEL_SHA256"; fi
+if [ -n "${VAACHAS_QS_DFLASH_SHA256:-}" ]; then DFLASH_SHA256="$VAACHAS_QS_DFLASH_SHA256"; fi
 if [ "$MODEL_FILE" != "$MODEL_URL_FILE" ]; then WANT_MM=0; fi
 
 if [ $IS_MAC -eq 0 ]; then
@@ -112,6 +116,24 @@ elif [ "$MODE" = auto ]; then
 fi
 echo "mode: $MODE"
 
+if [ "$SPEC" = dflash ]; then
+  [ "$MODE" = gpu ] || fail "--spec dflash is supported by the quickstart only in the NVIDIA CUDA lane in this release; use --spec none or --spec ngram on CPU/macOS"
+  if ! command -v nvidia-smi >/dev/null 2>&1 || ! nvidia-smi >/dev/null 2>&1; then
+    fail "--spec dflash requires a visible NVIDIA GPU"
+  fi
+  VRAM_MIB=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | head -1 | tr -d ' ')
+  case "$VRAM_MIB" in ''|*[!0-9]*) VRAM_MIB=0;; esac
+  MIN_VRAM_MIB=20000
+  if [ $WANT_MM -eq 1 ]; then MIN_VRAM_MIB=23000; fi
+  if [ "$VRAM_MIB" -lt "$MIN_VRAM_MIB" ]; then
+    if [ $WANT_MM -eq 1 ]; then
+      fail "--spec dflash with --mm needs a 24GB-class NVIDIA GPU in the quickstart configuration; detected ${VRAM_MIB}MiB. The measured DFlash adder is 3440MiB (3.36GiB) on top of multimodal memory."
+    fi
+    fail "--spec dflash needs at least 20000MiB NVIDIA VRAM in the quickstart configuration; detected ${VRAM_MIB}MiB. The measured DFlash adder is 3440MiB (3.36GiB)."
+  fi
+  echo "NOTE: DFlash is experimental: output quality validation is pending and greedy bitwise stability is not guaranteed"
+fi
+
 mkdir -p "$DEST"
 
 step "Checking disk space"
@@ -120,6 +142,7 @@ step "Checking disk space"
 # actually missing. A verified-complete model file needs no re-download space.
 NEED_KB=$((2*1024*1024))
 if [ ! -f "$DEST/$MODEL_FILE" ] && [ "$MODEL_FILE" = "$MODEL_URL_FILE" ]; then NEED_KB=$((15*1024*1024)); fi
+if [ "$SPEC" = dflash ] && [ ! -f "$DEST/$DFLASH_FILE" ] && [ "$DFLASH_FILE" = "$DFLASH_URL_FILE" ]; then NEED_KB=$((NEED_KB+3*1024*1024)); fi
 AVAIL_KB=$(df -Pk "$DEST" 2>/dev/null | awk 'NR==2{print $4}')
 case "$AVAIL_KB" in ''|*[!0-9]*) AVAIL_KB=0;; esac
 if [ "$AVAIL_KB" -lt "$NEED_KB" ]; then
@@ -186,10 +209,15 @@ else
   fi
   python3 -m pip install -q --user -U huggingface_hub 2>/dev/null || python3 -m pip install -q --user --break-system-packages -U huggingface_hub || fail "pip install huggingface_hub failed"
 
-  step "Downloading model files into $DEST (13.1 GB, one time only)"
+  if [ "$SPEC" = dflash ]; then
+    step "Downloading model files into $DEST (16.1 GB with the DFlash draft, one time only)"
+  else
+    step "Downloading model files into $DEST (13.1 GB, one time only)"
+  fi
   DLFILES=""
   [ -f "$DEST/$MODEL_FILE" ] || DLFILES="$MODEL_FILE"
   if [ $WANT_MM -eq 1 ] && [ ! -f "$DEST/$MMPROJ_FILE" ]; then DLFILES="$DLFILES $MMPROJ_FILE"; fi
+  if [ "$SPEC" = dflash ] && [ ! -f "$DEST/$DFLASH_FILE" ]; then DLFILES="$DLFILES $DFLASH_FILE"; fi
   if [ "$MODE" = gpu ]; then PKG=vaachas-cuda-runtime.tar.gz; PKGSHA=$CUDA_PKG_SHA256; else PKG=vaachas-cpu-runtime.tar.gz; PKGSHA=$CPU_PKG_SHA256; fi
   python3 - "$MODEL_REPO" "$RUNTIME_REPO" "$DEST" "$PKG" $DLFILES <<'PYEOF'
 import sys, os
@@ -214,6 +242,9 @@ if [ $IS_MAC -eq 0 ]; then
   echo "$MODEL_SHA256  $MODEL_FILE" | sha256sum -c - || { rm -f "$MODEL_FILE"; fail "model checksum mismatch - the corrupt file was removed; re-run the script"; }
   if [ $WANT_MM -eq 1 ]; then
     echo "$MMPROJ_SHA256  $MMPROJ_FILE" | sha256sum -c - || { rm -f "$MMPROJ_FILE"; fail "mmproj checksum mismatch - the corrupt file was removed; re-run the script"; }
+  fi
+  if [ "$SPEC" = dflash ]; then
+    echo "$DFLASH_SHA256  $DFLASH_FILE" | sha256sum -c - || { rm -f "$DFLASH_FILE"; fail "DFlash draft checksum mismatch - the corrupt file was removed; re-run the script"; }
   fi
   echo "$PKGSHA  $PKG" | sha256sum -c - || { rm -f "$PKG"; fail "runtime checksum mismatch - the corrupt file was removed; re-run the script"; }
 fi
@@ -248,7 +279,19 @@ step "Launching server"
 MMARGS=()
 if [ $WANT_MM -eq 1 ]; then MMARGS=(--mmproj "$DEST/$MMPROJ_FILE"); fi
 SPECARGS=()
-if [ "$SPEC" = ngram ]; then SPECARGS=(--spec-type ngram-cache); fi
+if [ "$SPEC" != none ]; then
+  SERVER_HELP=$("$RT/llama-server" --help 2>/dev/null || true)
+  case "$SERVER_HELP" in *'--spec {none,ngram,dflash}'*) HAS_SPEC_PRESET=1;; *) HAS_SPEC_PRESET=0;; esac
+  if [ "$HAS_SPEC_PRESET" = 1 ]; then
+    SPECARGS=(--spec "$SPEC")
+  elif [ "$SPEC" = ngram ]; then
+    # transitional compatibility with published runtimes that predate the --spec preset
+    SPECARGS=(--spec-type ngram-cache)
+  else
+    fail "--spec dflash requires a runtime build with --spec support; update the runtime package"
+  fi
+fi
+if [ "$SPEC" = dflash ]; then SPECARGS=("${SPECARGS[@]}" -md "$DEST/$DFLASH_FILE" --spec-draft-ngl all); fi
 if [ "$MODE" = mac ]; then
   if [ $WANT_MM -eq 1 ]; then
     echo "NOTE: vision support on Apple Silicon is the least-tested configuration - report issues"

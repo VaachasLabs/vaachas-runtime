@@ -8,6 +8,20 @@ llama.cpp supports speculative decoding, a technique that can significantly acce
 
 The `llama-server` application supports several implementations of speculative decoding. An implementation with draft model can be mixed with an implementation without draft model.
 
+### Release presets (`--spec`)
+
+`--spec` is a small preset interface for the supported consumer single-user lane:
+
+- `--spec none` disables speculative decoding.
+- `--spec ngram` configures the in-memory ngram cache with a maximum draft length of 3 tokens.
+- `--spec dflash` configures a DFlash-family draft with a maximum draft length of 15 tokens, greedy draft sampling, `--spec-draft-p-min 0.0`, and backend draft sampling. It requires a DFlash draft model supplied with `--spec-draft-model`/`-md` or discovered from an HF repository sidecar.
+
+The DFlash preset uses the generic `draft-dflash` type. The runtime reads the draft head from the GGUF and selects the matching driver, so the Muse Glimmer DFlash2 artifact runs through the DFlash2 implementation without requiring users to spell `draft-dflash2`.
+
+When a preset is used, server startup fails if the requested speculative implementation cannot be initialized. This is intentional fail-closed behavior for release presets. The lower-level `--spec-type` interface remains available for advanced configurations and backwards compatibility. Scalar options such as `--spec-draft-n-max` can still be applied after a preset when an experiment requires an override.
+
+DFlash in the Vaachas runtime is experimental. Output-quality validation is pending. Output stability, measured on the release-candidate binary (see docs/DFLASH-OUTPUT-STABILITY-v1.md): greedy output with `--spec none` is bitwise reproducible run-to-run. Greedy output with any speculative mode is not bitwise reproducible in general and is usually not bitwise identical to dense output: verification runs in batched shapes, so near-tie greedy decisions can resolve differently than in sequential dense decoding. Measured divergences branch after long shared prefixes at recurring token positions and produce coherent alternative continuations, not corruption. ngram output is reproducible across identical fresh server processes but varies when a long-lived server is reused, because the speculator cache accumulates state across requests. DFlash output varies even across identical fresh processes; the kernel-level cause is not yet isolated. None of these measurements are a quality evaluation. Use `--spec none` when reproducibility or validated output quality matters.
+
 ### Draft Model (`draft`)
 
 A much smaller model (called the _draft model_) generates drafts.
@@ -287,6 +301,10 @@ Use exactly one of these options:
 ### General Speculative Parameters
 
 ```
+--spec {none,ngram,dflash}              speculative decoding preset: none disables speculation, ngram uses the
+                                        in-memory ngram cache, dflash uses a DFlash draft model
+                                        (experimental; quality validation pending; greedy bitwise stability not guaranteed)
+                                        (env: LLAMA_ARG_SPEC)
 --spec-type [none|draft-simple|draft-eagle3|draft-dflash|draft-dflash2|draft-dspark|draft-lilicorr|draft-mtp|ngram-cache|ngram-simple|ngram-map-k|ngram-map-k4v|ngram-mod]
                                         comma-separated list of types of speculative decoding to use
                                         (default: none)

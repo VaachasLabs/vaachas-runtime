@@ -403,6 +403,8 @@ struct common_params_speculative_ngram_cache {
 struct common_params_speculative {
     std::vector<enum common_speculative_type> types = { COMMON_SPECULATIVE_TYPE_NONE };
 
+    bool require_init = false; // fail startup if a requested speculative preset does not initialize
+
     double synth_len = -1.0;
     std::vector<double> synth_rates;
 
