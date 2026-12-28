@@ -4,7 +4,7 @@
 Order of operations (safe sequencing):
 1. upload the three tarballs
 2. verify HF LFS sha256 equals the CI-computed sha256 for each
-3. fetch quickstart + README from the HF repo, patch embedded hashes, upload
+3. patch the repo quickstart copy with the new hashes and upload it; patch live README hashes
 4. (--verify-only) verify the live anonymous files match the local artifacts
 
 Never prints secrets. Fails loudly on any hash mismatch.
@@ -77,13 +77,18 @@ def main():
         print(f"LFS verified: {f}")
 
     # 3. patch hash-carrying files
-    qs = hf_file_text("vaachas-quickstart.sh", token)
+    # the quickstart source of truth is packaging/vaachas-quickstart.sh in this
+    # repository (checked out by the workflow) - patch hashes into that copy.
+    qs_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vaachas-quickstart.sh")
+    with open(qs_path, encoding="utf-8", newline="") as fh:
+        qs = fh.read()
+    for var, f in [("CUDA_PKG_SHA256", "vaachas-cuda-runtime.tar.gz"), ("CPU_PKG_SHA256", "vaachas-cpu-runtime.tar.gz")]:
+        if not re.search(var + r'="[0-9a-f]{64}"', qs):
+            print(f"quickstart source missing {var} hash variable"); sys.exit(1)
     qs_new = re.sub(r'CUDA_PKG_SHA256="[0-9a-f]{64}"', f'CUDA_PKG_SHA256="{hashes["vaachas-cuda-runtime.tar.gz"]}"', qs)
     qs_new = re.sub(r'CPU_PKG_SHA256="[0-9a-f]{64}"', f'CPU_PKG_SHA256="{hashes["vaachas-cpu-runtime.tar.gz"]}"', qs_new)
-    if qs_new == qs:
-        print("WARNING: quickstart unchanged - hash variables not found?")
     api.upload_file(path_or_fileobj=qs_new.encode(), path_in_repo="vaachas-quickstart.sh",
-                    repo_id=REPO, repo_type="model", commit_message="update package hashes for CI-built artifacts")
+                    repo_id=REPO, repo_type="model", commit_message="update quickstart for CI-built artifacts")
     print("quickstart updated")
 
     try:
