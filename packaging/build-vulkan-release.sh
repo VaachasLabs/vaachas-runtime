@@ -4,6 +4,9 @@
 # Produces dist-out/vaachas-vulkan-runtime.tar.gz
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# container jobs run as root while the checkout is owned by the runner user;
+# without this git refuses to read the repo and the binary embeds "commit unknown"
+git config --global --add safe.directory "*" 2>/dev/null || true
 ROOT=$(pwd)
 
 echo "== pinned vulkan headers"
@@ -66,6 +69,14 @@ else
 fi
 VK_LOADER_DEBUG=warn,error "$ROOT/dist-out/pkg/vaachas-vulkan-runtime/llama-server" --list-devices > "$ROOT/dist-out/packaged-scan.log" 2>&1 && echo "PACKAGED-SCAN-RC0" || echo "PACKAGED-SCAN-FAILED rc=$?"
 head -30 "$ROOT/dist-out/packaged-scan.log"
+# hardware ICDs (anv/radv) cannot initialize in a container without /dev/dri and
+# produce skip noise that can mask the lavapipe CPU device; force-scan with only
+# the lavapipe ICD to test whether the backend engages a CPU-type device at all
+LVP_JSON=$(ls /usr/share/vulkan/icd.d/lvp_icd.*.json 2>/dev/null | head -1)
+if [ -n "$LVP_JSON" ]; then
+    echo "== forced-lavapipe scan ($LVP_JSON)"
+    VK_ICD_FILENAMES="$LVP_JSON" "$ROOT/dist-out/pkg/vaachas-vulkan-runtime/llama-server" --list-devices 2>&1 | head -12
+fi
 # the vulkan backend module itself must be loadable: verify its own dependency
 # closure resolves entirely within the package plus system libs
 echo "== vulkan backend module dependency audit"

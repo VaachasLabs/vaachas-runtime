@@ -4,6 +4,9 @@
 # Mirrors build-cpu-release.sh; uses the exact configuration validated in arm64-cpu CI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# container jobs run as root while the checkout is owned by the runner user;
+# without this git refuses to read the repo and the binary embeds "commit unknown"
+git config --global --add safe.directory "*" 2>/dev/null || true
 ROOT=$(pwd)
 
 echo "== configure (multi-backend cpu variants, arm64)"

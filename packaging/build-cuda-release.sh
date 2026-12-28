@@ -11,6 +11,9 @@
 # native build SIGILLed in ggml_cpu_init on AVX2-only hosts (Zen1/2/3 + RTX 30xx).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# container jobs run as root while the checkout is owned by the runner user;
+# without this git refuses to read the repo and the binary embeds "commit unknown"
+git config --global --add safe.directory "*" 2>/dev/null || true
 
 ARCHS="${CUDA_ARCHS:-80;86;89;90}"
 echo "== configure (archs: $ARCHS, dynamic cpu variants + cuda backend)"
