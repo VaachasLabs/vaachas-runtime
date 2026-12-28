@@ -26,9 +26,11 @@ jobs:
 
       - name: Generate the synthetic probe model
         run: |
-          python3 -m pip install -q numpy pyyaml
+          # macOS runner python is homebrew-managed (PEP 668) - use a venv like arm64-ci does
+          python3 -m venv /tmp/qsvenv
+          /tmp/qsvenv/bin/python -m pip install -q numpy pyyaml
           mkdir -p "$HOME/qstest"
-          python3 scripts/vaachas-synthetic-probe.py "$HOME/qstest/synth.gguf" --vocab-size 64 --layers 4
+          /tmp/qsvenv/bin/python scripts/vaachas-synthetic-probe.py "$HOME/qstest/synth.gguf" --vocab-size 64 --layers 4
           shasum -a 256 "$HOME/qstest/synth.gguf" | tee synth.sha
           echo "expected: a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86 (generator determinism cross-check)"
 
