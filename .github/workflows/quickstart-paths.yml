@@ -17,10 +17,19 @@ on:
     paths:
       - 'packaging/vaachas-quickstart.sh'
       - '.github/workflows/quickstart-paths.yml'
+  # cheap linux lane validates quickstart changes pre-merge; the macOS job below
+  # is gated off pull_request events because hosted macOS capacity is scarce
+  pull_request:
+    paths:
+      - 'packaging/vaachas-quickstart.sh'
+      - '.github/workflows/quickstart-paths.yml'
 
 jobs:
   quickstart-path:
     runs-on: macos-15
+    # macOS capacity scarcity: run on main pushes and manual dispatch only,
+    # never on pull requests (the linux lane covers pre-merge validation)
+    if: github.event_name != 'pull_request'
     steps:
       - uses: actions/checkout@v4
 

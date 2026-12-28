@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - main
     paths:
       - '.github/workflows/hip-compile.yml'
       - 'ggml/src/ggml-cuda/**'
