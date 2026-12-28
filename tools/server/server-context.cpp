@@ -47,6 +47,15 @@
 
 constexpr int HTTP_POLLING_SECONDS = 1;
 
+static bool server_speculative_is_dflash_family(const std::vector<common_speculative_type> & types) {
+    return std::any_of(types.begin(), types.end(), [](common_speculative_type type) {
+        return type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH  ||
+               type == COMMON_SPECULATIVE_TYPE_DRAFT_DSPARK  ||
+               type == COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH2 ||
+               type == COMMON_SPECULATIVE_TYPE_DRAFT_LILICORR;
+    });
+}
+
 static common_speculative_output_limits server_output_limits(const common_params & params) {
     if (!params.mmproj.path.empty()) {
         const auto mcaps = mtmd_get_cap_from_file(params.mmproj.path.c_str());
@@ -1627,7 +1636,7 @@ private:
                 spec.reset(common_speculative_init(params_base.speculative, params_base.n_parallel));
             } catch (const std::exception & e) {
                 SRV_ERR("failed to initialize speculative decoding context: %s\n", e.what());
-                if (params_base.speculative.has_synth()) {
+                if (params_base.speculative.require_init || params_base.speculative.has_synth()) {
                     return false;
                 }
             }
@@ -1639,10 +1648,22 @@ private:
 
         if (spec) {
             SRV_TRC("%s", "speculative decoding context initialized\n");
+            if (server_speculative_is_dflash_family(params_base.speculative.types)) {
+                SRV_WRN("%s", "experimental DFlash speculative decoding enabled; output quality validation is pending; greedy outputs are not guaranteed to be bitwise stable\n");
+            }
         } else {
             spec_init.reset();
             ctx_dft   = nullptr;
             model_dft = nullptr;
+        }
+
+        if (!spec && params_base.speculative.require_init) {
+            SRV_ERR("speculative decoding preset '%s' failed to initialize\n", common_speculative_type_name_str(params_base.speculative.types).c_str());
+            const bool wants_dflash = server_speculative_is_dflash_family(params_base.speculative.types);
+            if (wants_dflash && !params_base.speculative.has_dft()) {
+                SRV_ERR("%s", "--spec dflash requires a DFlash draft model; pass --spec-draft-model/-md or use an HF repository with a dflash sidecar\n");
+            }
+            return false;
         }
 
         if (!spec && params_base.speculative.has_synth()) {

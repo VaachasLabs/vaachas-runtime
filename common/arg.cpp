@@ -4506,6 +4506,33 @@ common_params_context common_params_parser_init(common_params & params, llama_ex
         }
     ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI, LLAMA_EXAMPLE_IMATRIX}).set_env("LLAMA_ARG_SPEC_DRAFT_MODEL"));
     add_opt(common_arg(
+        {"--spec"}, "{none,ngram,dflash}",
+        "speculative decoding preset: none disables speculation, ngram uses the in-memory ngram cache, dflash uses a DFlash draft model (experimental; quality validation pending; greedy bitwise stability not guaranteed)",
+        [](common_params & params, const std::string & value) {
+            if (value == "none") {
+                params.speculative.types = { COMMON_SPECULATIVE_TYPE_NONE };
+                params.speculative.require_init = false;
+                return;
+            }
+            if (value == "ngram") {
+                params.speculative.types = { COMMON_SPECULATIVE_TYPE_NGRAM_CACHE };
+                params.speculative.draft.n_max = 3;
+                params.speculative.require_init = true;
+                return;
+            }
+            if (value == "dflash") {
+                params.speculative.types = { COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH };
+                params.speculative.draft.n_max = 15;
+                params.speculative.draft.p_min = 0.0f;
+                params.speculative.draft.probabilistic = false;
+                params.speculative.draft.backend_sampling = true;
+                params.speculative.require_init = true;
+                return;
+            }
+            throw std::invalid_argument("invalid value, must be one of: none, ngram, dflash");
+        }
+    ).set_spec().set_examples({LLAMA_EXAMPLE_SPECULATIVE, LLAMA_EXAMPLE_SERVER, LLAMA_EXAMPLE_CLI}).set_env("LLAMA_ARG_SPEC"));
+    add_opt(common_arg(
         {"--spec-type"}, common_speculative_all_types_str(),
         string_format("comma-separated list of types of speculative decoding to use (default: %s)\n",
             common_speculative_type_name_str(params.speculative.types).c_str()),

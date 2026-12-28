@@ -17,6 +17,20 @@
 #undef NDEBUG
 #include <cassert>
 
+static bool parse_test_params(common_params & result, std::vector<std::string> argv_s) {
+    std::vector<char *> argv;
+    for (auto & s : argv_s) {
+        argv.push_back(s.data());
+    }
+    return common_params_parse((int) argv.size(), argv.data(), result, LLAMA_EXAMPLE_SERVER);
+}
+
+static common_params parse_test_params(std::vector<std::string> argv_s) {
+    common_params result;
+    assert(parse_test_params(result, argv_s));
+    return result;
+}
+
 static void test_config_and_data_dirs() {
     namespace fs = std::filesystem;
 
@@ -212,6 +226,40 @@ static void test(void) {
             const auto draft = common_base_params_to_speculative(base);
             assert(!draft.moe_cache_fit); // the MoE cache is only used by the target context
         }
+    }
+
+    {
+        const auto p = parse_test_params({"binary_name", "-m", "model_file.gguf", "--spec", "none"});
+        assert(p.speculative.types == std::vector<enum common_speculative_type>{COMMON_SPECULATIVE_TYPE_NONE});
+        assert(!p.speculative.require_init);
+    }
+
+    {
+        const auto p = parse_test_params({"binary_name", "-m", "model_file.gguf", "--spec", "ngram"});
+        assert(p.speculative.types == std::vector<enum common_speculative_type>{COMMON_SPECULATIVE_TYPE_NGRAM_CACHE});
+        assert(p.speculative.draft.n_max == 3);
+        assert(p.speculative.require_init);
+    }
+
+    {
+        const auto p = parse_test_params({"binary_name", "-m", "model_file.gguf", "--spec", "dflash"});
+        assert(p.speculative.types == std::vector<enum common_speculative_type>{COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH});
+        assert(p.speculative.draft.n_max == 15);
+        assert(p.speculative.draft.p_min == 0.0f);
+        assert(!p.speculative.draft.probabilistic);
+        assert(p.speculative.draft.backend_sampling);
+        assert(p.speculative.require_init);
+    }
+
+    {
+        const auto p = parse_test_params({"binary_name", "-m", "model_file.gguf", "--spec", "dflash", "--spec-draft-n-max", "7"});
+        assert(p.speculative.types == std::vector<enum common_speculative_type>{COMMON_SPECULATIVE_TYPE_DRAFT_DFLASH});
+        assert(p.speculative.draft.n_max == 7);
+    }
+
+    {
+        common_params p;
+        assert(!parse_test_params(p, {"binary_name", "-m", "model_file.gguf", "--spec", "invalid"}));
     }
 
     printf("test-arg-parser: make sure there is no duplicated arguments in any examples\n\n");

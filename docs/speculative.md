@@ -8,6 +8,20 @@ llama.cpp supports speculative decoding, a technique that can significantly acce
 
 The `llama-server` application supports several implementations of speculative decoding. An implementation with draft model can be mixed with an implementation without draft model.
 
+### Release presets (`--spec`)
+
+`--spec` is a small preset interface for the supported consumer single-user lane:
+
+- `--spec none` disables speculative decoding.
+- `--spec ngram` configures the in-memory ngram cache with a maximum draft length of 3 tokens.
+- `--spec dflash` configures a DFlash-family draft with a maximum draft length of 15 tokens, greedy draft sampling, `--spec-draft-p-min 0.0`, and backend draft sampling. It requires a DFlash draft model supplied with `--spec-draft-model`/`-md` or discovered from an HF repository sidecar.
+
+The DFlash preset uses the generic `draft-dflash` type. The runtime reads the draft head from the GGUF and selects the matching driver, so the Muse Glimmer DFlash2 artifact runs through the DFlash2 implementation without requiring users to spell `draft-dflash2`.
+
+When a preset is used, server startup fails if the requested speculative implementation cannot be initialized. This is intentional fail-closed behavior for release presets. The lower-level `--spec-type` interface remains available for advanced configurations and backwards compatibility. Scalar options such as `--spec-draft-n-max` can still be applied after a preset when an experiment requires an override.
+
+DFlash in the Vaachas runtime is experimental. Output-quality validation is pending. Repeated greedy speculative outputs are not guaranteed to be bitwise stable: in the Vaachas single-stream measurement, dense repeated outputs were bitwise stable, while speculative runs sometimes branched after long shared prefixes. The cause is still being isolated. Use `--spec none` when reproducibility or validated output quality matters.
+
 ### Draft Model (`draft`)
 
 A much smaller model (called the _draft model_) generates drafts.
@@ -287,6 +301,10 @@ Use exactly one of these options:
 ### General Speculative Parameters
 
 ```
+--spec {none,ngram,dflash}              speculative decoding preset: none disables speculation, ngram uses the
+                                        in-memory ngram cache, dflash uses a DFlash draft model
+                                        (experimental; quality validation pending; greedy bitwise stability not guaranteed)
+                                        (env: LLAMA_ARG_SPEC)
 --spec-type [none|draft-simple|draft-eagle3|draft-dflash|draft-dflash2|draft-dspark|draft-lilicorr|draft-mtp|ngram-cache|ngram-simple|ngram-map-k|ngram-map-k4v|ngram-mod]
                                         comma-separated list of types of speculative decoding to use
                                         (default: none)
