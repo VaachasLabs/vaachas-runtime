@@ -14,6 +14,8 @@ cd "$(dirname "$0")/.."
 # container jobs run as root while the checkout is owned by the runner user;
 # without this git refuses to read the repo and the binary embeds "commit unknown"
 git config --global --add safe.directory "*" 2>/dev/null || true
+# container checkouts have no .git - feed the commit to the version embedding explicitly
+export BUILD_COMMIT="${GITHUB_SHA:0:8}"
 
 ARCHS="${CUDA_ARCHS:-80;86;89;90}"
 echo "== configure (archs: $ARCHS, dynamic cpu variants + cuda backend)"

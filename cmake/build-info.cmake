@@ -1,5 +1,14 @@
 set(BUILD_NUMBER 0)
 set(BUILD_COMMIT "unknown")
+# CI container fallback: minimal images have no git, so checkout loses .git
+# metadata entirely. Honor explicit environment overrides when git detection failed.
+if(BUILD_COMMIT STREQUAL "unknown" AND DEFINED ENV{BUILD_COMMIT} AND NOT "$ENV{BUILD_COMMIT}" STREQUAL "")
+    set(BUILD_COMMIT "$ENV{BUILD_COMMIT}")
+endif()
+if(BUILD_NUMBER EQUAL 0 AND DEFINED ENV{BUILD_NUMBER} AND NOT "$ENV{BUILD_NUMBER}" STREQUAL "")
+    set(BUILD_NUMBER "$ENV{BUILD_NUMBER}")
+endif()
+
 set(BUILD_COMPILER "unknown")
 set(BUILD_TARGET "unknown")
 
