@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - cross-arch
       - main
     paths:
       - '.github/workflows/hip-compile.yml'
