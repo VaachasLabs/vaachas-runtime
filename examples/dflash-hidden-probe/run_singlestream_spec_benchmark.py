@@ -25,6 +25,7 @@ from run_phase2_acceptance import (
 from run_phase2_np4_benchmark import (
     gpu_info,
     load_prompts,
+    summarize_wave,
     timed_completion,
     validate_rows,
     wait_for_gpu_idle,
@@ -34,22 +35,8 @@ from run_phase2_np4_benchmark import (
 ARM_ORDER = ["dense", "ngram", "dflash"]
 
 
-def sha256_file_fresh(path):
-    path = Path(path)
-    if not path.exists():
-        return None
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024*1024), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-def file_state(path):
-    path = Path(path)
-    if not path.exists():
-        return {"exists": False, "size_bytes": 0, "sha256": None}
-    return {"exists": True, "size_bytes": path.stat().st_size, "sha256": sha256_file_fresh(path)}
+def rotated_arms(offset):
+    return ARM_ORDER[offset:] + ARM_ORDER[:offset]
 
 
 def token_sha256(body):
@@ -62,15 +49,7 @@ def text_sha256(body):
     return hashlib.sha256((body.get("content") or "").encode("utf-8")).hexdigest()
 
 
-def rotated_arms(offset):
-    return ARM_ORDER[offset:] + ARM_ORDER[:offset]
-
-
-def ngram_cache_path(output_dir, cycle):
-    return Path(output_dir)/f"ngram-cache-dynamic-c{cycle:02d}.bin"
-
-
-def build_server_cmd(args, arm, port, cache_path):
+def build_server_cmd(args, arm, port):
     cmd = [
         str(args.server_binary),
         "--host", "127.0.0.1",
@@ -105,7 +84,6 @@ def build_server_cmd(args, arm, port, cache_path):
         cmd.extend([
             "--spec-type", "ngram-cache",
             "--spec-draft-n-max", str(args.ngram_n_max),
-            "--lookup-cache-dynamic", str(cache_path),
         ])
     elif arm != "dense":
         raise ValueError(f"unknown arm: {arm}")
@@ -119,42 +97,37 @@ def unit_measurement(row):
     predicted_ms = float(timings.get("predicted_ms") or 0.0)
     prompt_ms = float(timings.get("prompt_ms") or 0.0)
     predicted_n = int(timings.get("predicted_n") or 0)
+    wall = response.get("client_latency_s")
     return {
-        "client_wall_seconds": response.get("client_latency_s"),
+        "client_wall_seconds": wall,
         "server_generation_seconds": predicted_ms/1000.0 if predicted_ms else None,
         "server_prompt_seconds": prompt_ms/1000.0 if prompt_ms else None,
         "predicted_tokens": predicted_n,
         "prompt_tokens": timings.get("prompt_n"),
         "decode_tokens_per_second": predicted_n/(predicted_ms/1000.0) if predicted_ms and predicted_n else None,
-        "end_to_end_tokens_per_second": predicted_n/response.get("client_latency_s") if response.get("client_latency_s") and predicted_n else None,
+        "end_to_end_tokens_per_second": predicted_n/wall if wall and predicted_n else None,
         "output_token_sha256": token_sha256(body) if body else None,
         "output_text_sha256": text_sha256(body) if body else None,
         "output_sanity": output_sanity(body) if body else None,
     }
 
 
-def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_dir):
-    unit_name = f"c{cycle:02d}-{prompt['name']}-{arm}"
-    port = args.base_port + sequence
-    cache_path = ngram_cache_path(output_dir, cycle)
-    cmd = build_server_cmd(args, arm, port, cache_path)
+def run_wave(args, cycle, arm, position, prompts, output_dir):
+    wave_name = f"c{cycle:02d}-{arm}"
+    port = args.base_port + cycle*len(ARM_ORDER) + position
+    cmd = build_server_cmd(args, arm, port)
     result = {
-        "name": unit_name,
+        "name": wave_name,
         "cycle": cycle,
-        "prompt_index": prompt_index,
-        "prompt_name": prompt["name"],
-        "prompt_sha256": prompt["sha256"],
         "arm": arm,
         "position_in_interleaving": position,
-        "sequence": sequence,
         "command": cmd,
         "server_binary_sha256": sha256_file(args.server_binary),
         "target_model_sha256": sha256_file(args.model),
         "draft_model_sha256": sha256_file(args.draft_model) if arm == "dflash" else None,
-        "ngram_cache_before": file_state(cache_path) if arm == "ngram" else None,
         "status": "running",
     }
-    log_path = output_dir/"logs"/f"{unit_name}-server.log"
+    log_path = output_dir/"logs"/f"{wave_name}-server.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     wait_for_gpu_idle()
     result["memory_pre_launch"] = query_memory(-1)
@@ -166,7 +139,7 @@ def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_
             wait_for_server(proc, base_url, args.startup_timeout)
             result["memory_post_load"] = query_memory(proc.pid)
 
-            warmup_prompt = WARMUP_PROMPT + f"# warmup variant for {prompt['name']}\n"
+            warmup_prompt = WARMUP_PROMPT + "# controlled non-measurement warmup\n"
             warmup_response = timed_completion(base_url, warmup_prompt, args.warmup_predict, args.request_timeout)
             warmup_body = warmup_response.get("body") or {}
             warmup_timings = warmup_body.get("timings") or {}
@@ -181,24 +154,30 @@ def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_
             result["memory_post_warmup"] = query_memory(proc.pid)
             time.sleep(args.idle_seconds)
 
-            metrics_before = get_metrics(base_url)
-            response = timed_completion(base_url, prompt["text"], args.n_predict, args.request_timeout)
-            metrics_after = get_metrics(base_url)
-            row = {
-                "job_index": 0,
-                "prompt_name": prompt["name"],
-                "prompt_sha256": prompt["sha256"],
-                "response": response,
-            }
-            checks, errors = validate_rows([row], {prompt["name"]: prompt}, args.n_predict, args.require_full_limit)
-            metrics_diff = diff_metrics(metrics_after, metrics_before)
+            rows = []
+            wave_start = time.perf_counter()
+            for job_index, prompt in enumerate(prompts):
+                metrics_before = get_metrics(base_url)
+                response = timed_completion(base_url, prompt["text"], args.n_predict, args.request_timeout)
+                metrics_after = get_metrics(base_url)
+                metrics_diff = diff_metrics(metrics_after, metrics_before)
+                rows.append({
+                    "job_index": job_index,
+                    "prompt_name": prompt["name"],
+                    "prompt_sha256": prompt["sha256"],
+                    "response": response,
+                    "speculative_metrics": metrics_diff,
+                    "speculative_rates": metric_rates(metrics_diff),
+                })
+            wave_wall = time.perf_counter() - wave_start
+
+            prompts_by_name = {x["name"]: x for x in prompts}
+            checks, errors = validate_rows(rows, prompts_by_name, args.n_predict, args.require_full_limit)
             result["measurement"] = {
-                "summary": unit_measurement(row),
+                "summary": summarize_wave(rows, wave_wall),
                 "checks": checks,
                 "errors": errors,
-                "row": row,
-                "speculative_metrics": metrics_diff,
-                "speculative_rates": metric_rates(metrics_diff),
+                "rows": rows,
             }
             if errors:
                 raise RuntimeError(f"measurement validation failed: {errors}")
@@ -214,11 +193,32 @@ def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_
                 pass
         finally:
             terminate_server(proc)
-            if arm == "ngram":
-                result["ngram_cache_after"] = file_state(cache_path)
             result["memory_post_shutdown"] = query_memory(-1)
-    write_json(output_dir/"units"/f"{unit_name}.json", result)
+    write_json(output_dir/"waves"/f"{wave_name}.json", result)
     return result
+
+
+def flatten_units(waves):
+    units = []
+    for wave in waves:
+        if wave.get("status") != "ok" or not wave.get("measurement"):
+            continue
+        for row in wave["measurement"]["rows"]:
+            units.append({
+                "name": f"{wave['name']}-{row['prompt_name']}",
+                "status": "ok",
+                "cycle": wave["cycle"],
+                "prompt_name": row["prompt_name"],
+                "arm": wave["arm"],
+                "position_in_interleaving": wave["position_in_interleaving"],
+                "wave_name": wave["name"],
+                "measurement": {
+                    "summary": unit_measurement(row),
+                    "speculative_metrics": row["speculative_metrics"],
+                    "speculative_rates": row["speculative_rates"],
+                },
+            })
+    return units
 
 
 def valid_units(results):
@@ -358,7 +358,6 @@ def main():
     parser.add_argument("--request-timeout", type=int, default=900)
     parser.add_argument("--idle-seconds", type=float, default=1.0)
     parser.add_argument("--allow-early-eos", action="store_true")
-    parser.add_argument("--reuse-ngram-cache", action="store_true")
     args = parser.parse_args()
     args.require_full_limit = not args.allow_early_eos
 
@@ -369,32 +368,22 @@ def main():
 
     selected = [x.strip() for x in args.prompts.split(",") if x.strip()]
     if len(selected) != len(ARM_ORDER):
-        raise ValueError("the Latin interleaving schedule requires exactly three prompts")
+        raise ValueError("the interleaving schedule requires exactly three prompts")
     prompts = load_prompts(args.prompt_dir, selected)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    ngram_cache_paths = [ngram_cache_path(args.output_dir, cycle) for cycle in range(args.cycles)]
-    existing_caches = [x for x in ngram_cache_paths if x.exists()]
-    if existing_caches and not args.reuse_ngram_cache:
-        raise ValueError(f"ngram dynamic cache already exists: {existing_caches[0]}; use a fresh output directory or --reuse-ngram-cache")
 
     schedule = []
-    sequence = 0
     for cycle in range(args.cycles):
-        for prompt_index, prompt in enumerate(prompts):
-            order = rotated_arms((cycle + prompt_index) % len(ARM_ORDER))
-            for position, arm in enumerate(order):
-                schedule.append({
-                    "sequence": sequence,
-                    "cycle": cycle,
-                    "prompt_index": prompt_index,
-                    "prompt_name": prompt["name"],
-                    "arm": arm,
-                    "position_in_interleaving": position,
-                })
-                sequence += 1
+        order = rotated_arms(cycle % len(ARM_ORDER))
+        for position, arm in enumerate(order):
+            schedule.append({
+                "cycle": cycle,
+                "arm": arm,
+                "position_in_interleaving": position,
+            })
 
     manifest = {
-        "format_version": 1,
+        "format_version": 2,
         "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "settings": {
             "cycles": args.cycles,
@@ -413,7 +402,7 @@ def main():
             "ngram_n_max": args.ngram_n_max,
             "flash_attention": args.flash_attention,
             "require_full_limit": args.require_full_limit,
-            "ngram_cache_persistence": "dynamic file persists across distinct prompts within each cycle and is reset every cycle, preventing exact cross-cycle prompt replay",
+            "ngram_cache_persistence": "in-memory cache persists across the distinct prompts inside one wave only; every wave uses a fresh server, preventing exact cross-cycle prompt replay",
         },
         "platform": {
             "python": sys.version,
@@ -424,50 +413,57 @@ def main():
         "server_binary": {"path": str(args.server_binary), "sha256": sha256_file(args.server_binary)},
         "target_model": {"path": str(args.model), "sha256": sha256_file(args.model)},
         "draft_model": {"path": str(args.draft_model), "sha256": sha256_file(args.draft_model)},
-        "ngram_cache": {"paths": [str(x) for x in ngram_cache_paths], "initial_states": [file_state(x) for x in ngram_cache_paths]},
         "prompts": [{k: v for k, v in x.items() if k != "text"} for x in prompts],
         "schedule": schedule,
-        "note": "Exclusive-GPU paired np=1 measurement. Each unit uses a fresh server, a controlled non-measurement warmup request that is excluded, and one measured fixed-length request. Wall time is client request latency including prompt evaluation; decode throughput excludes prompt evaluation using server timings.",
+        "note": "Exclusive-GPU paired np=1 measurement. Each wave uses a fresh server, one controlled non-measurement warmup request, then the three distinct fixed prompts sequentially. Wall time is client request latency including prompt evaluation; decode throughput excludes prompt evaluation using server timings. Waves are interleaved by cycle to cancel order bias.",
     }
     write_json(args.output_dir/"manifest.json", manifest)
 
-    results = []
+    waves = []
     for item in schedule:
-        prompt = prompts[item["prompt_index"]]
-        results.append(run_unit(
+        waves.append(run_wave(
             args,
             item["cycle"],
-            item["prompt_index"],
-            prompt,
             item["arm"],
             item["position_in_interleaving"],
-            item["sequence"],
+            prompts,
             args.output_dir,
         ))
 
-    arms = arm_summaries(results)
-    pairs = pair_rows(results)
+    units = flatten_units(waves)
+    arms = arm_summaries(units)
+    pairs = pair_rows(units)
     comparisons = comparison_summary(pairs)
     summary = {
-        "format_version": 1,
+        "format_version": 2,
         "arms": arms,
         "paired_comparisons": comparisons,
         "paired_rows": pairs,
-        "ngram_cache_final": [file_state(x) for x in ngram_cache_paths],
-        "units": {
+        "waves": {
+            x["name"]: {
+                "status": x["status"],
+                "cycle": x["cycle"],
+                "arm": x["arm"],
+                "position_in_interleaving": x["position_in_interleaving"],
+                "error": x.get("error"),
+                "measurement_summary": (x.get("measurement") or {}).get("summary"),
+                "memory_post_load": x.get("memory_post_load"),
+                "memory_post_warmup": x.get("memory_post_warmup"),
+                "memory_final_before_shutdown": x.get("memory_final_before_shutdown"),
+            }
+            for x in waves
+        },
+        "request_units": {
             x["name"]: {
                 "status": x["status"],
                 "cycle": x["cycle"],
                 "prompt_name": x["prompt_name"],
                 "arm": x["arm"],
-                "position_in_interleaving": x["position_in_interleaving"],
-                "error": x.get("error"),
-                "measurement_summary": (x.get("measurement") or {}).get("summary"),
-                "speculative_rates": (x.get("measurement") or {}).get("speculative_rates"),
-                "ngram_cache_before": x.get("ngram_cache_before"),
-                "ngram_cache_after": x.get("ngram_cache_after"),
+                "wave_name": x["wave_name"],
+                "measurement_summary": x["measurement"]["summary"],
+                "speculative_rates": x["measurement"]["speculative_rates"],
             }
-            for x in results
+            for x in units
         },
     }
     write_json(args.output_dir/"singlestream-summary.json", summary)
@@ -486,7 +482,7 @@ def main():
         if stats.get("count"):
             print(f"{field}: geomean={stats['geometric_mean']:.4f}x median={stats['median']:.4f}x n={stats['count']}")
 
-    return 1 if any(x["status"] != "ok" for x in results) else 0
+    return 1 if any(x["status"] != "ok" for x in waves) else 0
 
 
 if __name__ == "__main__":
