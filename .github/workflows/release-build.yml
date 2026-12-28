@@ -104,12 +104,18 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake git build-essential gcc-12 g++-12 libssl3 libgomp1 ca-certificates patchelf
+          apt-get install -y --no-install-recommends cmake git build-essential libssl3 libgomp1 ca-certificates patchelf software-properties-common
+          # gcc-14 is required for armv9.2-a+sme cpu variants (gcc-12 in jammy
+          # base cannot compile them); the toolchain PPA publishes exact gcc-14
+          # jammy arm64 builds. Container glibc floor stays 2.35 either way.
+          add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          apt-get update
+          apt-get install -y --no-install-recommends gcc-14 g++-14
           rm -rf /var/lib/apt/lists/*
-      - name: Select gcc-12 toolchain
+      - name: Select gcc-14 toolchain
         run: |
-          echo "CC=gcc-12" >> "$GITHUB_ENV"
-          echo "CXX=g++-12" >> "$GITHUB_ENV"
+          echo "CC=gcc-14" >> "$GITHUB_ENV"
+          echo "CXX=g++-14" >> "$GITHUB_ENV"
       - name: Build and package arm64 artifacts
         run: bash packaging/build-arm64-release.sh
       - name: Upload arm64 artifacts
