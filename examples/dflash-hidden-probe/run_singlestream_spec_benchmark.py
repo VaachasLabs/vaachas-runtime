@@ -66,7 +66,11 @@ def rotated_arms(offset):
     return ARM_ORDER[offset:] + ARM_ORDER[:offset]
 
 
-def build_server_cmd(args, arm, port, ngram_cache_path):
+def ngram_cache_path(output_dir, cycle):
+    return Path(output_dir)/f"ngram-cache-dynamic-c{cycle:02d}.bin"
+
+
+def build_server_cmd(args, arm, port, cache_path):
     cmd = [
         str(args.server_binary),
         "--host", "127.0.0.1",
@@ -101,7 +105,7 @@ def build_server_cmd(args, arm, port, ngram_cache_path):
         cmd.extend([
             "--spec-type", "ngram-cache",
             "--spec-draft-n-max", str(args.ngram_n_max),
-            "--lookup-cache-dynamic", str(ngram_cache_path),
+            "--lookup-cache-dynamic", str(cache_path),
         ])
     elif arm != "dense":
         raise ValueError(f"unknown arm: {arm}")
@@ -129,10 +133,11 @@ def unit_measurement(row):
     }
 
 
-def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_dir, ngram_cache_path):
+def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_dir):
     unit_name = f"c{cycle:02d}-{prompt['name']}-{arm}"
     port = args.base_port + sequence
-    cmd = build_server_cmd(args, arm, port, ngram_cache_path)
+    cache_path = ngram_cache_path(output_dir, cycle)
+    cmd = build_server_cmd(args, arm, port, cache_path)
     result = {
         "name": unit_name,
         "cycle": cycle,
@@ -146,7 +151,7 @@ def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_
         "server_binary_sha256": sha256_file(args.server_binary),
         "target_model_sha256": sha256_file(args.model),
         "draft_model_sha256": sha256_file(args.draft_model) if arm == "dflash" else None,
-        "ngram_cache_before": file_state(ngram_cache_path) if arm == "ngram" else None,
+        "ngram_cache_before": file_state(cache_path) if arm == "ngram" else None,
         "status": "running",
     }
     log_path = output_dir/"logs"/f"{unit_name}-server.log"
@@ -161,7 +166,7 @@ def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_
             wait_for_server(proc, base_url, args.startup_timeout)
             result["memory_post_load"] = query_memory(proc.pid)
 
-            warmup_prompt = WARMUP_PROMPT + f"# warmup variant {sequence}\n"
+            warmup_prompt = WARMUP_PROMPT + f"# warmup variant for {prompt['name']}\n"
             warmup_response = timed_completion(base_url, warmup_prompt, args.warmup_predict, args.request_timeout)
             warmup_body = warmup_response.get("body") or {}
             warmup_timings = warmup_body.get("timings") or {}
@@ -210,7 +215,7 @@ def run_unit(args, cycle, prompt_index, prompt, arm, position, sequence, output_
         finally:
             terminate_server(proc)
             if arm == "ngram":
-                result["ngram_cache_after"] = file_state(ngram_cache_path)
+                result["ngram_cache_after"] = file_state(cache_path)
             result["memory_post_shutdown"] = query_memory(-1)
     write_json(output_dir/"units"/f"{unit_name}.json", result)
     return result
@@ -367,9 +372,10 @@ def main():
         raise ValueError("the Latin interleaving schedule requires exactly three prompts")
     prompts = load_prompts(args.prompt_dir, selected)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    ngram_cache_path = args.output_dir/"ngram-cache-dynamic.bin"
-    if ngram_cache_path.exists() and not args.reuse_ngram_cache:
-        raise ValueError(f"ngram dynamic cache already exists: {ngram_cache_path}; use a fresh output directory or --reuse-ngram-cache")
+    ngram_cache_paths = [ngram_cache_path(args.output_dir, cycle) for cycle in range(args.cycles)]
+    existing_caches = [x for x in ngram_cache_paths if x.exists()]
+    if existing_caches and not args.reuse_ngram_cache:
+        raise ValueError(f"ngram dynamic cache already exists: {existing_caches[0]}; use a fresh output directory or --reuse-ngram-cache")
 
     schedule = []
     sequence = 0
@@ -407,7 +413,7 @@ def main():
             "ngram_n_max": args.ngram_n_max,
             "flash_attention": args.flash_attention,
             "require_full_limit": args.require_full_limit,
-            "ngram_cache_persistence": "dynamic file persists across ngram server restarts; exact measurement prompts repeat once per cycle",
+            "ngram_cache_persistence": "dynamic file persists across distinct prompts within each cycle and is reset every cycle, preventing exact cross-cycle prompt replay",
         },
         "platform": {
             "python": sys.version,
@@ -418,10 +424,10 @@ def main():
         "server_binary": {"path": str(args.server_binary), "sha256": sha256_file(args.server_binary)},
         "target_model": {"path": str(args.model), "sha256": sha256_file(args.model)},
         "draft_model": {"path": str(args.draft_model), "sha256": sha256_file(args.draft_model)},
-        "ngram_cache": {"path": str(ngram_cache_path), "initial_state": file_state(ngram_cache_path)},
+        "ngram_cache": {"paths": [str(x) for x in ngram_cache_paths], "initial_states": [file_state(x) for x in ngram_cache_paths]},
         "prompts": [{k: v for k, v in x.items() if k != "text"} for x in prompts],
         "schedule": schedule,
-        "note": "Exclusive-GPU paired np=1 measurement. Each unit uses a fresh server, a distinct warmup request that is excluded, and one measured fixed-length request. Wall time is client request latency including prompt evaluation; decode throughput excludes prompt evaluation using server timings.",
+        "note": "Exclusive-GPU paired np=1 measurement. Each unit uses a fresh server, a controlled non-measurement warmup request that is excluded, and one measured fixed-length request. Wall time is client request latency including prompt evaluation; decode throughput excludes prompt evaluation using server timings.",
     }
     write_json(args.output_dir/"manifest.json", manifest)
 
@@ -437,7 +443,6 @@ def main():
             item["position_in_interleaving"],
             item["sequence"],
             args.output_dir,
-            ngram_cache_path,
         ))
 
     arms = arm_summaries(results)
@@ -448,7 +453,7 @@ def main():
         "arms": arms,
         "paired_comparisons": comparisons,
         "paired_rows": pairs,
-        "ngram_cache_final": file_state(ngram_cache_path),
+        "ngram_cache_final": [file_state(x) for x in ngram_cache_paths],
         "units": {
             x["name"]: {
                 "status": x["status"],
