@@ -67,6 +67,34 @@ jobs:
         with:
           subject-path: dist-out/vaachas-cpu-runtime.tar.gz
 
+  arm64-artifacts:
+    runs-on: ubuntu-24.04-arm
+    container:
+      image: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends cmake git build-essential gcc-12 g++-12 libssl3 libgomp1 ca-certificates patchelf
+          rm -rf /var/lib/apt/lists/*
+      - name: Select gcc-12 toolchain
+        run: |
+          echo "CC=gcc-12" >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+      - name: Build and package arm64 artifacts
+        run: bash packaging/build-arm64-release.sh
+      - name: Upload arm64 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: arm64-release
+          path: dist-out/vaachas-arm64-cpu-runtime.tar.gz
+          retention-days: 90
+      - name: Attest arm64 artifacts
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist-out/vaachas-arm64-cpu-runtime.tar.gz
+
   macos-artifacts:
     runs-on: macos-15
     steps:
@@ -86,7 +114,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [cuda-artifacts, cpu-artifacts, macos-artifacts]
+    needs: [cuda-artifacts, cpu-artifacts, arm64-artifacts, macos-artifacts]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
