@@ -67,9 +67,26 @@ jobs:
         with:
           subject-path: dist-out/vaachas-cpu-runtime.tar.gz
 
+  macos-artifacts:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and package macOS artifacts
+        run: bash packaging/build-macos-release.sh
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: dist-out/vaachas-macos-runtime.tar.gz
+          retention-days: 90
+      - name: Attest macOS artifacts
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist-out/vaachas-macos-runtime.tar.gz
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [cuda-artifacts, cpu-artifacts]
+    needs: [cuda-artifacts, cpu-artifacts, macos-artifacts]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
