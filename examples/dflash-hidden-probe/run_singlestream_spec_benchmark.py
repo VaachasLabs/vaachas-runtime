@@ -12,7 +12,6 @@ import time
 from pathlib import Path
 
 from run_phase2_acceptance import (
-    WARMUP_PROMPT,
     diff_metrics,
     get_metrics,
     metric_rates,
@@ -33,8 +32,7 @@ from run_phase2_np4_benchmark import (
 )
 
 ARM_ORDER = ["dense", "ngram", "dflash"]
-
-
+NEUTRAL_WARMUP_PROMPT = "Describe the water cycle in two short factual paragraphs.\n\n"
 def rotated_arms(offset):
     return ARM_ORDER[offset:] + ARM_ORDER[:offset]
 
@@ -139,7 +137,7 @@ def run_wave(args, cycle, arm, position, prompts, output_dir):
             wait_for_server(proc, base_url, args.startup_timeout)
             result["memory_post_load"] = query_memory(proc.pid)
 
-            warmup_prompt = WARMUP_PROMPT + "# controlled non-measurement warmup\n"
+            warmup_prompt = NEUTRAL_WARMUP_PROMPT
             warmup_response = timed_completion(base_url, warmup_prompt, args.warmup_predict, args.request_timeout)
             warmup_body = warmup_response.get("body") or {}
             warmup_timings = warmup_body.get("timings") or {}
@@ -415,7 +413,7 @@ def main():
         "draft_model": {"path": str(args.draft_model), "sha256": sha256_file(args.draft_model)},
         "prompts": [{k: v for k, v in x.items() if k != "text"} for x in prompts],
         "schedule": schedule,
-        "note": "Exclusive-GPU paired np=1 measurement. Each wave uses a fresh server, one controlled non-measurement warmup request, then the three distinct fixed prompts sequentially. Wall time is client request latency including prompt evaluation; decode throughput excludes prompt evaluation using server timings. Waves are interleaved by cycle to cancel order bias.",
+        "note": "Exclusive-GPU paired np=1 measurement. Each wave uses a fresh server, one controlled non-measurement neutral-prose warmup request, then the three distinct fixed prompts sequentially. Wall time is client request latency including prompt evaluation; decode throughput excludes prompt evaluation using server timings. Waves are interleaved by cycle to cancel order bias.",
     }
     write_json(args.output_dir/"manifest.json", manifest)
 
