@@ -3,6 +3,7 @@ name: hip-compile
 on:
   push:
     branches:
+      - main
       - cross-arch
       - main
     paths:

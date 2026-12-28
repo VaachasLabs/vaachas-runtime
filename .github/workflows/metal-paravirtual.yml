@@ -3,6 +3,7 @@ name: metal-paravirtual
 on:
   push:
     branches:
+      - main
       - cross-arch
       - main
   pull_request:

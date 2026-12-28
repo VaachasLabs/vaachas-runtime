@@ -3,6 +3,7 @@ name: arm64-cpu
 on:
   push:
     branches:
+      - main
       - cross-arch
       - main
   pull_request:

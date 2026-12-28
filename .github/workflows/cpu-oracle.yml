@@ -3,6 +3,7 @@ name: cpu-oracle
 on:
   push:
     branches:
+      - main
       - cross-arch
       - main
   pull_request:
