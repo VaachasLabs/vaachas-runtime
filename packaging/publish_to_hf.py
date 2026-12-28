@@ -14,7 +14,14 @@ import hashlib, json, os, re, sys, urllib.request
 from huggingface_hub import HfApi
 
 REPO = "VaachasLabs/vaachas-runtime"
-TARBALLS = ["vaachas-cuda-runtime.tar.gz", "vaachas-cpu-runtime.tar.gz", "vaachas-llama-build.tgz"]
+# core artifacts are mandatory - a publish run fails if any is missing.
+# extended matrix artifacts are opportunistic: published when present in the
+# build run, skipped with a loud note when absent (e.g. macos capacity crisis).
+# The operator is responsible for dispatching publication only when the run's
+# artifact set matches the intended scope.
+CORE_TARBALLS = ["vaachas-cuda-runtime.tar.gz", "vaachas-cpu-runtime.tar.gz", "vaachas-llama-build.tgz"]
+EXTENDED_TARBALLS = ["vaachas-arm64-cpu-runtime.tar.gz", "vaachas-macos-runtime.tar.gz", "vaachas-vulkan-runtime.tar.gz"]
+TARBALLS = CORE_TARBALLS + EXTENDED_TARBALLS
 
 def sha256_file(p):
     h = hashlib.sha256()
@@ -33,7 +40,17 @@ def main():
     artdir = sys.argv[1]
     verify_only = "--verify-only" in sys.argv
     token = os.environ.get("HF_TOKEN", "")
-    hashes = {f: sha256_file(os.path.join(artdir, f)) for f in TARBALLS}
+    for f in CORE_TARBALLS:
+        if not os.path.exists(os.path.join(artdir, f)):
+            print(f"missing core artifact: {f}")
+            sys.exit(1)
+    present = list(CORE_TARBALLS)
+    for f in EXTENDED_TARBALLS:
+        if os.path.exists(os.path.join(artdir, f)):
+            present.append(f)
+        else:
+            print(f"note: extended artifact absent, skipping: {f}")
+    hashes = {f: sha256_file(os.path.join(artdir, f)) for f in present}
     print("local artifact sha256:")
     for f, h in hashes.items():
         print(f"  {f}: {h}")
@@ -55,7 +72,7 @@ def main():
     api = HfApi(token=token)
 
     # 1. upload tarballs
-    for f in TARBALLS:
+    for f in present:
         print(f"uploading {f} ...", flush=True)
         api.upload_file(
             path_or_fileobj=os.path.join(artdir, f), path_in_repo=f,
@@ -69,7 +86,7 @@ def main():
         headers={"Authorization": f"Bearer {token}"})
     tree = json.loads(urllib.request.urlopen(req, timeout=60).read())
     remote_hashes = {e.get("path"): (e.get("lfs") or {}).get("oid") for e in tree}
-    for f in TARBALLS:
+    for f in present:
         remote = remote_hashes.get(f)
         if remote != hashes[f]:
             print(f"LFS MISMATCH for {f}: remote {remote} != local {hashes[f]}")
@@ -101,7 +118,7 @@ def main():
         # instead replace any hash appearing on lines mentioning the artifact filenames
         lines = rd_new.splitlines()
         for i, line in enumerate(lines):
-            for f in TARBALLS:
+            for f in present:
                 base = f.split(".")[0]
                 if base in line or f in line:
                     lines[i] = re.sub(r"[0-9a-f]{64}", hashes[f], line)
