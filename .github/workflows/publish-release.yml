@@ -45,7 +45,9 @@ jobs:
               [ -f "artifacts/$f" ] || { echo "missing artifact: $f"; exit 1; }
             done
           fi
-          sha256sum artifacts/*.tar.gz artifacts/*.tgz | tee artifacts/SHA256SUMS.txt
+          sha256sum artifacts/*.tar.gz 2>/dev/null | tee artifacts/SHA256SUMS.txt || true
+          sha256sum artifacts/*.tgz 2>/dev/null | tee -a artifacts/SHA256SUMS.txt || true
+          [ -s artifacts/SHA256SUMS.txt ] || { echo "no artifacts to publish"; exit 1; }
 
       - name: Install publisher deps
         run: python3 -m pip install --quiet huggingface_hub
