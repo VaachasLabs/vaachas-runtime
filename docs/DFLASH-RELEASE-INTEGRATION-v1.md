@@ -234,11 +234,13 @@ Artifact files required by end users:
 - Long-session exact-repeat behavior was deliberately not measured in the paired benchmark; ngram-cache may be stronger for exact-repeat workloads.
 - DFlash with multimodal input is mechanically unvalidated and has only derived memory guidance.
 
-## 9. Bounded output-stability experiment still needed
+## 9. Output-stability experiment: DONE (2026-12-28)
 
-The cheap isolation experiment requires exclusive CUDA access and should not use a shared GPU. It is non-blocking for release.
+The bounded experiment ran on an exclusive RTX 3090 with the release-candidate binary built from the PR head. Full results, machine/artifact fingerprints, and evidence locations: docs/DFLASH-OUTPUT-STABILITY-v1.md.
 
-Protocol:
+Results in one paragraph: dense greedy output is bitwise reproducible in every tested condition. Speculative output is not bitwise reproducible and is generally not bitwise identical to dense output; divergences branch after long shared prefixes at recurring near-tie positions with coherent continuations (floating-point effect, not corruption). ngram is reproducible across identical fresh processes but not across server reuse (speculator cache state). dflash varies even across identical fresh processes with `-fa` on or off; the kernel-level cause is not isolated and is the one residual anomaly that could still indicate a real bug (nondeterministic kernels vs uninitialized state - the evidence cannot distinguish them, and neither produces corruption signatures). The disclosure text in docs/speculative.md was updated accordingly.
+
+Original protocol (kept for the record):
 
 1. Start a fresh server for each repetition, same target/draft/binary hashes, greedy, fixed seed, fixed 512 tokens.
 2. Repeat one fixed prompt at least five times with DFlash and compare full token arrays. This tests same-shape fresh-process determinism without prior-slot state.
