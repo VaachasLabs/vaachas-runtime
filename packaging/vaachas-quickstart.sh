@@ -4,6 +4,7 @@
 # Usage:  bash vaachas-quickstart.sh [--cpu] [--gpu] [--mm] [--no-launch] [--dir PATH] [--spec none|ngram|dflash]
 #   --spec ngram   opt into ngram-cache speculative decoding for the single-user np=1 server lane
 #   --spec dflash  experimental DFlash opt-in; quality validation pending; greedy bitwise stability not guaranteed
+#   --allow-untested  consent to running --spec dflash outside the validated CUDA lane (non-interactive use)
 #
 # Source of truth: packaging/vaachas-quickstart.sh in github.com/VaachasLabs/vaachas-runtime
 # The *_PKG_SHA256 values below are patched by the publish-release workflow at
@@ -13,9 +14,9 @@ set -euo pipefail
 
 MODEL_REPO="VaachasLabs/Ternary-Vaachas-1.0-30B-GGUF"
 RUNTIME_REPO="VaachasLabs/vaachas-runtime"
-CUDA_PKG_SHA256="02d90c15cb951696bce179133a92192d0741cb2e82a8ce696a9b5402c19c5f01"
-CPU_PKG_SHA256="52c5ecfd095b0d15bd2adbce7d59857cca71a8eb24d9f52141ad35f137eb8fd4"
-MACOS_PKG_SHA256="054a4a3c17b758a86abcaf4a42e3356646de522fff88056c9d9bf891eedc36c0"
+CUDA_PKG_SHA256="4cbf156e4588f2d6f6fee0b002bec17504f0350263ab522809330db7f1095f9a"
+CPU_PKG_SHA256="88d1bc711717b139d9990c4f6bae9c50201731957c85dab56a6b4ca69372b414"
+MACOS_PKG_SHA256="a196c6b265ffeb53450aff68391065b3d50c571bb338fa490afa75b3338bf92d"
 MODEL_SHA256="2f7e000ce786c7af77b57aa87d467def964ab163f0cafc3ba3f49c4751f679c6"
 MMPROJ_SHA256="44a077021f6f10132d6b3d1d5d2da60474b7177c74ee21c7a6fcfa5856abd790"
 DFLASH_SHA256="b261158ba7a3944c723da189adaa5f0f92fefe71310b4e7ae4bdd96c02331235"
@@ -23,7 +24,7 @@ MODEL_URL_FILE="vaachas-ternary-30b.gguf"
 MMPROJ_URL_FILE="mmproj-vaachas-ternary-30b.gguf"
 DFLASH_URL_FILE="dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf"
 
-MODE="auto"; WANT_MM=0; LAUNCH=1; DEST="$HOME/vaachas"; SPEC=none
+MODE="auto"; WANT_MM=0; LAUNCH=1; DEST="$HOME/vaachas"; SPEC=none; ALLOW_UNTESTED=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --cpu) MODE="cpu";;
@@ -31,6 +32,7 @@ while [ $# -gt 0 ]; do
     --mm) WANT_MM=1;;
     --no-launch) LAUNCH=0;;
     --spec) SPEC="${2:-}"; shift;;
+    --allow-untested) ALLOW_UNTESTED=1;;
     --dir) DEST="$2"; shift;;
     -h|--help) grep '^#' "$0" | head -6; exit 0;;
     *) echo "unknown option $1"; exit 1;;
@@ -117,7 +119,56 @@ fi
 echo "mode: $MODE"
 
 if [ "$SPEC" = dflash ]; then
-  [ "$MODE" = gpu ] || fail "--spec dflash is supported by the quickstart only in the NVIDIA CUDA lane in this release; use --spec none or --spec ngram on CPU/macOS"
+  if [ "$MODE" != gpu ]; then
+    # outside the validated CUDA lane, dflash requires explicit informed consent:
+    # interactive 'yes' at a terminal, or --allow-untested for scripted use.
+    if [ "$MODE" = mac ]; then
+      # memory floor is physical, not preferential: 13.1GB model + 3GB draft +
+      # runtime/OS does not meaningfully fit below 24GB unified memory.
+      MIN_MEM_GB=24
+      if [ $WANT_MM -eq 1 ]; then MIN_MEM_GB=32; fi
+      if [ "$MEM_GB" -lt "$MIN_MEM_GB" ]; then
+        fail "--spec dflash on Apple Silicon needs at least ${MIN_MEM_GB}GB unified memory in this configuration (13.1GB model + ~3GB draft + runtime/OS); detected ${MEM_GB}GB. These floors are derived estimates - the configuration itself is untested."
+      fi
+      if [ "$MAC_CTX" -gt 8192 ]; then
+        MAC_CTX=8192
+        echo "NOTE: context reduced to 8192 - the DFlash draft adds ~3GB of memory pressure (derived estimate, not a measurement)"
+      fi
+      echo "================================================================"
+      echo "WARNING: --spec dflash on Apple Silicon is ALPHA-UNTESTED."
+      echo "  - it has never run on Metal/Apple Silicon, not even once"
+      echo "  - the server may fail to initialize, crash, or be slower than dense"
+      echo "  - output quality validation is pending even on validated CUDA, and"
+      echo "    greedy outputs are not guaranteed to be bitwise stable"
+      echo "  - the draft adds a 3GB download and ~3GB of memory use"
+      echo "  Whether it works or fails, please report the result:"
+      echo "  github.com/VaachasLabs/vaachas-runtime/issues - measurements decide"
+      echo "  whether this becomes a supported configuration."
+      echo "================================================================"
+    else
+      echo "================================================================"
+      echo "WARNING: --spec dflash on CPU is measured SLOWER than dense decoding."
+      echo "  - measured 1.6 tok/s vs 2.8 tok/s dense on a many-core AVX-512 Xeon:"
+      echo "    verification is compute-bound on CPU and the 3GB draft model pays"
+      echo "    its own cost on every speculation step"
+      echo "  - there is no expected performance benefit; experimentation only"
+      echo "  - the draft adds a 3GB download and ~3GB of RAM use"
+      echo "================================================================"
+    fi
+    if [ "$ALLOW_UNTESTED" != 1 ]; then
+      if [ -t 0 ]; then
+        printf "Type 'yes' to proceed with this untested configuration: "
+        read -r CONSENT || CONSENT=""
+        case "$CONSENT" in
+          [Yy][Ee][Ss]) echo "proceeding with untested --spec dflash configuration";;
+          *) fail "aborted - use --spec none or --spec ngram, or pass --allow-untested for scripted use";;
+        esac
+      else
+        fail "--spec dflash outside the validated CUDA lane requires consent: re-run interactively and type 'yes' at the prompt, or pass --allow-untested for scripted use"
+      fi
+    fi
+  fi
+  if [ "$MODE" = gpu ]; then
   if ! command -v nvidia-smi >/dev/null 2>&1 || ! nvidia-smi >/dev/null 2>&1; then
     fail "--spec dflash requires a visible NVIDIA GPU"
   fi
@@ -130,6 +181,7 @@ if [ "$SPEC" = dflash ]; then
       fail "--spec dflash with --mm needs a 24GB-class NVIDIA GPU in the quickstart configuration; detected ${VRAM_MIB}MiB. The measured DFlash adder is 3440MiB (3.36GiB) on top of multimodal memory."
     fi
     fail "--spec dflash needs at least 20000MiB NVIDIA VRAM in the quickstart configuration; detected ${VRAM_MIB}MiB. The measured DFlash adder is 3440MiB (3.36GiB)."
+  fi
   fi
   echo "NOTE: DFlash is experimental: output quality validation is pending and greedy bitwise stability is not guaranteed"
 fi

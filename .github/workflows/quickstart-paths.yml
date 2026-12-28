@@ -138,14 +138,35 @@ jobs:
           curl -s http://127.0.0.1:8080/completion -H 'Content-Type: application/json'             -d '{"prompt":"<t002><t003><t004>","n_predict":8,"temperature":0}' > spec-probe.json
           python3 -c "import json; d=json.load(open('spec-probe.json')); assert d.get('content'), 'empty completion from spec lane'; print('spec lane completion ok')"
 
-      - name: Check the dflash quickstart gate on CPU
+      - name: Check the dflash quickstart consent gate on CPU
         run: |
-          # dflash is CUDA-only in the quickstart release lane. On the CPU runner
-          # it must fail closed before any large download starts.
-          if bash packaging/vaachas-quickstart.sh --cpu --dir "$HOME/qstest-dflash" --spec dflash --no-launch > qs-dflash-gate.log 2>&1; then
-            echo "dflash unexpectedly ran in the CPU quickstart lane"; cat qs-dflash-gate.log; exit 1
+          # outside the validated CUDA lane, dflash requires explicit consent.
+          # Non-interactive without --allow-untested it must fail closed before
+          # any large download starts.
+          if bash packaging/vaachas-quickstart.sh --cpu --dir "$HOME/qstest-dflash" --spec dflash --no-launch < /dev/null > qs-dflash-gate.log 2>&1; then
+            echo "dflash unexpectedly ran without consent in the CPU quickstart lane"; cat qs-dflash-gate.log; exit 1
           fi
-          grep -q -- 'supported by the quickstart only in the NVIDIA CUDA lane' qs-dflash-gate.log || { echo "missing dflash CPU gate diagnostic"; cat qs-dflash-gate.log; exit 1; }
+          grep -q -- 'requires consent' qs-dflash-gate.log || { echo "missing dflash consent diagnostic"; cat qs-dflash-gate.log; exit 1; }
+          grep -q -- 'measured SLOWER than dense' qs-dflash-gate.log || { echo "missing CPU measured-regression warning"; cat qs-dflash-gate.log; exit 1; }
+
+      - name: Check the dflash consent bypass passes the gate
+        env:
+          VAACHAS_QS_MODEL_FILE: synth.gguf
+          VAACHAS_QS_MODEL_SHA256: a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86
+          VAACHAS_QS_DFLASH_FILE: synth-draft.gguf
+          VAACHAS_QS_DFLASH_SHA256: a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86
+        run: |
+          export VAACHAS_QS_MODEL_FILE VAACHAS_QS_MODEL_SHA256 VAACHAS_QS_DFLASH_FILE VAACHAS_QS_DFLASH_SHA256
+          # with --allow-untested the same lane must pass the gate. Substitute
+          # files are pre-placed copies of the deterministic synthetic model, so
+          # no large download happens and the draft checksum path is exercised.
+          mkdir -p "$HOME/qstest-dflash2"
+          cp "$HOME/qstest/synth.gguf" "$HOME/qstest-dflash2/synth.gguf"
+          cp "$HOME/qstest/synth.gguf" "$HOME/qstest-dflash2/synth-draft.gguf"
+          bash packaging/vaachas-quickstart.sh --cpu --dir "$HOME/qstest-dflash2" --spec dflash --no-launch --allow-untested < /dev/null > qs-dflash-consent.log 2>&1
+          grep -q -- 'Checking disk space' qs-dflash-consent.log || { echo "consent path did not pass the spec gate"; cat qs-dflash-consent.log; exit 1; }
+          grep -q -- 'measured SLOWER than dense' qs-dflash-consent.log || { echo "consent path did not print the CPU warning"; cat qs-dflash-consent.log; exit 1; }
+          grep -q -- 'synth-draft.gguf: OK' qs-dflash-consent.log || { echo "draft checksum verification did not run/pass"; cat qs-dflash-consent.log; exit 1; }
 
       - name: Show quickstart evidence
         if: always()
