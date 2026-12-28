@@ -19,11 +19,11 @@ cmake --build build-macos -j"$(sysctl -n hw.ncpu)" --target llama-server
 
 rm -rf dist-out
 mkdir -p dist-out/pkg/vaachas-macos-runtime
-cp -a build-macos/bin/*.dylib dist-out/pkg/vaachas-macos-runtime/ 2>/dev/null || true
+cp -Rp build-macos/bin/*.dylib dist-out/pkg/vaachas-macos-runtime/ 2>/dev/null || true
 # backend libs can land outside bin/ depending on cmake version - sweep the tree for any missing
 while IFS= read -r f; do
     base=$(basename "$f")
-    [ -e "dist-out/pkg/vaachas-macos-runtime/$base" ] || cp -a "$f" dist-out/pkg/vaachas-macos-runtime/ 2>/dev/null || true
+    [ -e "dist-out/pkg/vaachas-macos-runtime/$base" ] || cp -Rp "$f" dist-out/pkg/vaachas-macos-runtime/ 2>/dev/null || true
 done < <(find build-macos -name "*.dylib" -type f 2>/dev/null | grep -v CMakeFiles)
 cp build-macos/bin/llama-server dist-out/pkg/vaachas-macos-runtime/
 chmod +x dist-out/pkg/vaachas-macos-runtime/llama-server
