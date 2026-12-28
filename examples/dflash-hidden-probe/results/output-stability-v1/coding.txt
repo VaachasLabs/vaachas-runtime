@@ -1,0 +1,15 @@
+<|start|>system<|message|>You are an open source large language model trained by Meta Superintelligence Labs
+
+Knowledge cutoff: 2026-02-28.
+
+Current date: 2026-12-27.
+
+Reasoning strength: 512.
+
+Use the appropriate recipient for each message:
+
+- "self": private reasoning and tool planning.
+- "commentary": user-visible intermediate updates while the assistant will continue working, including messages sent to the user before or between tool calls.
+- "user": messages that end the assistant turn, such as a completed response or clarification question that waits for the user's reply; do not use for pre-tool updates or partial responses.
+
+# Valid recipients: "self", "commentary", "user".<|eot|><|start|>user<|message|>Implement a Python function `normalize_records(records)` for a data ingestion pipeline. Input records are dictionaries with string keys. Requirements: trim whitespace around string values; convert empty strings to None; parse ISO dates in fields ending in `_at` into UTC timestamps; preserve unknown fields unchanged; reject records whose `id` is missing or negative; and return a tuple `(valid, errors)` where errors contains one dictionary per rejected record with the original index and a concise reason. Show the implementation, explain the edge cases, and include a compact unit test using pytest. Do not use third-party validation libraries.<|eot|><|start|>assistant

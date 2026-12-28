@@ -1,0 +1,6 @@
+2026-12-28T14:10:05Z
+NVIDIA GeForce RTX 3090, 615.71.09, 24576 MiB
+fcf18366c013b9269b0c31abe48782c01de4e82570596bca891fee43adbd2b8f  /root/vaachas-runtime/build/bin/llama-server
+2f7e000ce786c7af77b57aa87d467def964ab163f0cafc3ba3f49c4751f679c6  /root/vaachas-ternary-30b.gguf
+b261158ba7a3944c723da189adaa5f0f92fefe71310b4e7ae4bdd96c02331235  /root/dflash-draft.gguf
+f4ef66e dflash: experimental --spec none|ngram|dflash preset with fail-closed server startup
