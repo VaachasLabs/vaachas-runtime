@@ -148,6 +148,10 @@ if [ $IS_MAC -eq 1 ]; then
       echo "  ERROR: $final is missing and has no download source" >&2; return 1
     fi
     while [ $tries -lt 4 ]; do
+      # final attempt starts fresh: a stale .part can make the server reject the
+      # resume range outright (curl error 33 - e.g. the artifact was republished
+      # smaller mid-download) and every retry would fail identically otherwise
+      if [ $tries -eq 3 ]; then rm -f "$final.part"; fi
       if caffeinate -i curl -fL -C - --retry 3 --retry-all-errors --connect-timeout 20 -o "$final.part" "$url"; then
         if echo "$sha  $final.part" | shasum -a 256 -c - >/dev/null 2>&1; then
           mv "$final.part" "$final"
