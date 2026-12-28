@@ -33,14 +33,36 @@ cp packaging/README-macos-runtime.txt dist-out/pkg/vaachas-macos-runtime/README.
 # make the package relocatable: rewrite install names and rpaths so every dylib
 # resolves relative to the executable location (@loader_path), letting the
 # package run from any directory with no environment setup.
+# Non-system dylibs (homebrew openssl etc) must be bundled - the CI runner has
+# them installed system-wide, which would otherwise mask a hard dependency that
+# breaks the binary on user machines without homebrew.
 echo "== install-name inventory before rewrite"
 otool -L dist-out/pkg/vaachas-macos-runtime/llama-server | tee dist-out/install-names-before.txt
+echo "== bundling non-system dylib dependencies"
+for dep in $(otool -L dist-out/pkg/vaachas-macos-runtime/llama-server dist-out/pkg/vaachas-macos-runtime/*.dylib 2>/dev/null | awk '$1 ~ /^\/(opt|usr\/local)\// {print $1}' | sort -u); do
+    base=$(basename "$dep")
+    if [ -f "$dep" ] && [ ! -e "dist-out/pkg/vaachas-macos-runtime/$base" ]; then
+        echo "  bundling $dep"
+        cp "$dep" "dist-out/pkg/vaachas-macos-runtime/$base"
+    fi
+done
+# iterate twice: freshly bundled dylibs can themselves reference further non-system deps
+for pass in 1 2; do
+    for dep in $(otool -L dist-out/pkg/vaachas-macos-runtime/*.dylib 2>/dev/null | awk '$1 ~ /^\/(opt|usr\/local)\// {print $1}' | sort -u); do
+        base=$(basename "$dep")
+        if [ -f "$dep" ] && [ ! -e "dist-out/pkg/vaachas-macos-runtime/$base" ]; then
+            echo "  bundling transitive $dep"
+            cp "$dep" "dist-out/pkg/vaachas-macos-runtime/$base"
+        fi
+    done
+done
 for f in dist-out/pkg/vaachas-macos-runtime/llama-server dist-out/pkg/vaachas-macos-runtime/*.dylib; do
     [ -f "$f" ] || continue
     # add @loader_path as an rpath if absent
     install_name_tool -add_rpath @loader_path "$f" 2>/dev/null || true
-    # rewrite references to sibling dylibs to @rpath form
-    for dep in $(otool -L "$f" | awk '/libggml|libllama/ {print $1}'); do
+    # rewrite references to sibling dylibs to @rpath form - covers ggml/llama
+    # libs, bundled openssl, and any other non-system absolute-path dependency
+    for dep in $(otool -L "$f" | awk '$1 ~ /libggml|libllama|libmtmd/ || $1 ~ /^\/(opt|usr\/local)\// {print $1}'); do
         base=$(basename "$dep")
         install_name_tool -change "$dep" "@rpath/$base" "$f" 2>/dev/null || true
     done
@@ -49,6 +71,15 @@ for f in dist-out/pkg/vaachas-macos-runtime/llama-server dist-out/pkg/vaachas-ma
         *.dylib) install_name_tool -id "@rpath/$(basename "$f")" "$f" 2>/dev/null || true ;;
     esac
 done
+# post-condition: no absolute non-system dependency may remain anywhere
+echo "== residual non-system dependency audit"
+residual=$(otool -L dist-out/pkg/vaachas-macos-runtime/llama-server dist-out/pkg/vaachas-macos-runtime/*.dylib 2>/dev/null | awk '$1 ~ /^\/(opt|usr\/local)\// {print $1}' | sort -u)
+if [ -n "$residual" ]; then
+    echo "error: unbundled non-system dependencies remain:"
+    echo "$residual"
+    exit 1
+fi
+echo "  clean - no /opt or /usr/local absolute references"
 echo "== install-name inventory after rewrite"
 otool -L dist-out/pkg/vaachas-macos-runtime/llama-server | tee dist-out/install-names-after.txt
 
