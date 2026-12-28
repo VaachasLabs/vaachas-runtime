@@ -39,21 +39,52 @@ def hf_file_text(path_in_repo, token):
 def main():
     artdir = sys.argv[1]
     verify_only = "--verify-only" in sys.argv
+    matrix_only = "--matrix-only" in sys.argv
     token = os.environ.get("HF_TOKEN", "")
-    for f in CORE_TARBALLS:
-        if not os.path.exists(os.path.join(artdir, f)):
-            print(f"missing core artifact: {f}")
+    if matrix_only:
+        # publish only extended matrix artifacts; the validated live core
+        # artifacts and their quickstart/leaderboard hash pins stay untouched.
+        # Use for matrix-extension publications between core rebuilds.
+        present = []
+        for f in EXTENDED_TARBALLS:
+            if os.path.exists(os.path.join(artdir, f)):
+                present.append(f)
+        if not present:
+            print("matrix-only mode but no extended artifacts present")
             sys.exit(1)
-    present = list(CORE_TARBALLS)
-    for f in EXTENDED_TARBALLS:
-        if os.path.exists(os.path.join(artdir, f)):
-            present.append(f)
-        else:
-            print(f"note: extended artifact absent, skipping: {f}")
+    else:
+        for f in CORE_TARBALLS:
+            if not os.path.exists(os.path.join(artdir, f)):
+                print(f"missing core artifact: {f}")
+                sys.exit(1)
+        present = list(CORE_TARBALLS)
+        for f in EXTENDED_TARBALLS:
+            if os.path.exists(os.path.join(artdir, f)):
+                present.append(f)
+            else:
+                print(f"note: extended artifact absent, skipping: {f}")
     hashes = {f: sha256_file(os.path.join(artdir, f)) for f in present}
     print("local artifact sha256:")
     for f, h in hashes.items():
         print(f"  {f}: {h}")
+
+    if verify_only and matrix_only:
+        # verify the extended artifacts' LFS objects match the local bytes
+        req = urllib.request.Request(
+            f"https://huggingface.co/api/models/{REPO}/tree/main",
+            headers={"Authorization": f"Bearer {token}"} if token else {})
+        tree = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        remote_hashes = {e.get("path"): (e.get("lfs") or {}).get("oid") for e in tree}
+        ok = True
+        for f in present:
+            remote = remote_hashes.get(f)
+            if remote != hashes[f]:
+                print(f"LFS MISMATCH for {f}: remote {remote} != local {hashes[f]}")
+                ok = False
+            else:
+                print(f"LFS verified: {f}")
+        print("VERIFY:", "PASS" if ok else "FAIL")
+        sys.exit(0 if ok else 1)
 
     if verify_only:
         # check the quickstart carries the new hashes and the LFS objects match
@@ -94,6 +125,10 @@ def main():
         print(f"LFS verified: {f}")
 
     # 3. patch hash-carrying files
+    if matrix_only:
+        print("matrix-only mode: quickstart/README hash patching skipped (core untouched)")
+        print("PUBLISH-OK")
+        return
     # the quickstart source of truth is packaging/vaachas-quickstart.sh in this
     # repository (checked out by the workflow) - patch hashes into that copy.
     qs_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vaachas-quickstart.sh")

@@ -14,6 +14,11 @@ on:
         description: 'release-build run id whose artifacts should be published'
         required: true
         type: string
+      matrix_only:
+        description: 'publish only extended matrix artifacts (arm64/macos/vulkan); leave validated core artifacts and hash pins untouched'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   publish:
@@ -35,9 +40,11 @@ jobs:
         run: |
           set -euo pipefail
           ls -la artifacts/
-          for f in vaachas-cuda-runtime.tar.gz vaachas-cpu-runtime.tar.gz vaachas-llama-build.tgz; do
-            [ -f "artifacts/$f" ] || { echo "missing artifact: $f"; exit 1; }
-          done
+          if [ "${{ inputs.matrix_only }}" != "true" ]; then
+            for f in vaachas-cuda-runtime.tar.gz vaachas-cpu-runtime.tar.gz vaachas-llama-build.tgz; do
+              [ -f "artifacts/$f" ] || { echo "missing artifact: $f"; exit 1; }
+            done
+          fi
           sha256sum artifacts/*.tar.gz artifacts/*.tgz | tee artifacts/SHA256SUMS.txt
 
       - name: Install publisher deps
@@ -46,11 +53,11 @@ jobs:
       - name: Publish to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-        run: python3 packaging/publish_to_hf.py artifacts
+        run: python3 packaging/publish_to_hf.py artifacts ${{ inputs.matrix_only && '--matrix-only' || '' }}
 
       - name: Verify live downloads carry the new hashes
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           set -euo pipefail
-          python3 packaging/publish_to_hf.py artifacts --verify-only
+          python3 packaging/publish_to_hf.py artifacts --verify-only ${{ inputs.matrix_only && '--matrix-only' || '' }}
