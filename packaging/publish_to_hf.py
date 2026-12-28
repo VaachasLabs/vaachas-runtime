@@ -42,7 +42,9 @@ def main():
     matrix_only = "--matrix-only" in sys.argv
     sync_quickstart = "--sync-quickstart" in sys.argv
     token = os.environ.get("HF_TOKEN", "")
-    if matrix_only:
+    if sync_quickstart:
+        present = []  # artifact inventory irrelevant in quickstart-sync mode
+    elif matrix_only:
         # publish only extended matrix artifacts; the validated live core
         # artifacts and their quickstart/leaderboard hash pins stay untouched.
         # Use for matrix-extension publications between core rebuilds.
