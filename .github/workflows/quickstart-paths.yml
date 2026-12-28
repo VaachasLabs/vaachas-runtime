@@ -106,6 +106,29 @@ jobs:
           curl -s http://127.0.0.1:8080/completion -H 'Content-Type: application/json'             -d '{"prompt":"<t002><t003><t004>","n_predict":8,"temperature":0}' > probe.json
           python3 scripts/vaachas-probe-check.py probe.json
 
+      - name: Smoke the --spec ngram opt-in lane
+        env:
+          VAACHAS_QS_MODEL_FILE: synth.gguf
+          VAACHAS_QS_MODEL_SHA256: a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86
+        run: |
+          export VAACHAS_QS_MODEL_FILE VAACHAS_QS_MODEL_SHA256
+          # teardown by exact binary path pattern: pidfile kill alone can miss the
+          # setsid'd server, and a lingering first server would false-fail the relaunch
+          pkill -f 'vaachas-cpu-runtime/llama-server' 2>/dev/null || true
+          sleep 3
+          bash packaging/vaachas-quickstart.sh --cpu --dir "$HOME/qstest" --spec ngram 2>&1 | tee qs-spec-run.log
+          grep -q -- '--spec-type ngram-cache' qs-spec-run.log || { echo "the spec flag was not wired into the server launch command"; exit 1; }
+          for i in $(seq 1 60); do
+            curl -sf -o /dev/null http://127.0.0.1:8080/health && break
+            sleep 2
+          done
+          curl -sf -o /dev/null http://127.0.0.1:8080/health || { echo "spec-lane server never became healthy"; tail -20 "$HOME/qstest/server.log"; exit 1; }
+          # no byte-identity assertion here: speculative execution may legitimately
+          # alter phrasing; the gate is that the server accepts the flags, loads,
+          # and produces nonempty completions.
+          curl -s http://127.0.0.1:8080/completion -H 'Content-Type: application/json'             -d '{"prompt":"<t002><t003><t004>","n_predict":8,"temperature":0}' > spec-probe.json
+          python3 -c "import json; d=json.load(open('spec-probe.json')); assert d.get('content'), 'empty completion from spec lane'; print('spec lane completion ok')"
+
       - name: Show quickstart evidence
         if: always()
         run: |

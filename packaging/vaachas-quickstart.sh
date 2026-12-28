@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Vaachas Ternary 1.0 30B - one-command quickstart
 # Platforms: Linux x86-64 (incl. WSL2), macOS Apple Silicon (M1+)
-# Usage:  bash vaachas-quickstart.sh [--cpu] [--gpu] [--mm] [--no-launch] [--dir PATH]
+# Usage:  bash vaachas-quickstart.sh [--cpu] [--gpu] [--mm] [--no-launch] [--dir PATH] [--spec none|ngram]
+#   --spec ngram  opt into ngram-cache speculative decoding for the single-user np=1 server lane
+#   note: speculative decoding can change output phrasing run-to-run
 #
 # Source of truth: packaging/vaachas-quickstart.sh in github.com/VaachasLabs/vaachas-runtime
 # The *_PKG_SHA256 values below are patched by the publish-release workflow at
@@ -11,26 +13,31 @@ set -euo pipefail
 
 MODEL_REPO="VaachasLabs/Ternary-Vaachas-1.0-30B-GGUF"
 RUNTIME_REPO="VaachasLabs/vaachas-runtime"
-CUDA_PKG_SHA256="4b4f14759a8d3d0fb69c101a94c2683faeb5f788ba35371ae3c77eca5b14caa9"
-CPU_PKG_SHA256="df9bf0981bbb4769eb57956d8dca780f34383647666e59b93ada7d37a3e62da7"
-MACOS_PKG_SHA256="0000000000000000000000000000000000000000000000000000000000000000"
+CUDA_PKG_SHA256="02d90c15cb951696bce179133a92192d0741cb2e82a8ce696a9b5402c19c5f01"
+CPU_PKG_SHA256="52c5ecfd095b0d15bd2adbce7d59857cca71a8eb24d9f52141ad35f137eb8fd4"
+MACOS_PKG_SHA256="054a4a3c17b758a86abcaf4a42e3356646de522fff88056c9d9bf891eedc36c0"
 MODEL_SHA256="2f7e000ce786c7af77b57aa87d467def964ab163f0cafc3ba3f49c4751f679c6"
 MMPROJ_SHA256="44a077021f6f10132d6b3d1d5d2da60474b7177c74ee21c7a6fcfa5856abd790"
 MODEL_URL_FILE="vaachas-ternary-30b.gguf"
 MMPROJ_URL_FILE="mmproj-vaachas-ternary-30b.gguf"
 
-MODE="auto"; WANT_MM=0; LAUNCH=1; DEST="$HOME/vaachas"
+MODE="auto"; WANT_MM=0; LAUNCH=1; DEST="$HOME/vaachas"; SPEC=none
 while [ $# -gt 0 ]; do
   case "$1" in
     --cpu) MODE="cpu";;
     --gpu) MODE="gpu";;
     --mm) WANT_MM=1;;
     --no-launch) LAUNCH=0;;
+    --spec) SPEC="${2:-}"; shift;;
     --dir) DEST="$2"; shift;;
-    -h|--help) grep '^#' "$0" | head -4; exit 0;;
+    -h|--help) grep '^#' "$0" | head -6; exit 0;;
     *) echo "unknown option $1"; exit 1;;
-  esac; shift
+  esac; shift 2>/dev/null || true
 done
+case "$SPEC" in
+  none|ngram) ;;
+  *) echo "--spec must be one of: none ngram"; exit 1;;
+esac
 
 step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 fail() { printf '\033[31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
@@ -41,6 +48,14 @@ IS_MAC=0
 if [ "$OS" = "Darwin" ]; then
   [ "$ARCH" = "arm64" ] || fail "Intel Macs are not supported - Apple Silicon (M1 or newer) required"
   IS_MAC=1
+  # hard floor before any download: the published binary's Mach-O deployment target
+  # is macOS 15.0, anything older dies with a cryptic dyld error after 13GB of downloads
+  OSVER=$(sw_vers -productVersion 2>/dev/null || echo "0")
+  OSMAJOR=${OSVER%%.*}
+  case "$OSMAJOR" in ''|*[!0-9]*) OSMAJOR=0;; esac
+  if [ "$OSMAJOR" -lt 15 ]; then
+    fail "macOS 15.0 or newer is required - this Mac runs macOS $OSVER. The prebuilt runtime cannot start on older macOS; upgrade macOS first (or build from source)."
+  fi
 elif [ "$OS" = "Linux" ]; then
   [ "$ARCH" = "x86_64" ] || fail "only Linux x86-64 is supported in this release"
 else
@@ -74,6 +89,12 @@ if [ $IS_MAC -eq 1 ]; then
   MEM_BYTES=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
   MEM_GB=$((MEM_BYTES / 1073741824))
   echo "apple silicon mac with ${MEM_GB}GB unified memory"
+  # hard floor: the 13.1GB model plus runtime overhead does not fit under any
+  # configuration below ~15GB. Skipped only under the validation override
+  # (small substitute model), never for the real model.
+  if [ "$MEM_GB" -lt 15 ] && [ "$MODEL_FILE" = "$MODEL_URL_FILE" ]; then
+    fail "${MEM_GB}GB unified memory is below the 15GB minimum - the 13.1GB model plus runtime memory does not fit on this Mac under any configuration."
+  fi
   if [ "$MEM_GB" -lt 20 ]; then
     echo "NOTE: ${MEM_GB}GB is tight for a 13.1GB model - close other large apps; using reduced context"
     MAC_CTX=8192
@@ -93,33 +114,64 @@ echo "mode: $MODE"
 
 mkdir -p "$DEST"
 
+step "Checking disk space"
+# the real model needs ~15GB (13.1GB model + runtime + workspace); a substitute
+# validation model needs almost nothing, so the requirement scales with what is
+# actually missing. A verified-complete model file needs no re-download space.
+NEED_KB=$((2*1024*1024))
+if [ ! -f "$DEST/$MODEL_FILE" ] && [ "$MODEL_FILE" = "$MODEL_URL_FILE" ]; then NEED_KB=$((15*1024*1024)); fi
+AVAIL_KB=$(df -Pk "$DEST" 2>/dev/null | awk 'NR==2{print $4}')
+case "$AVAIL_KB" in ''|*[!0-9]*) AVAIL_KB=0;; esac
+if [ "$AVAIL_KB" -lt "$NEED_KB" ]; then
+  fail "insufficient disk space in $DEST - need ~$((NEED_KB/1024/1024))GB free, only $((AVAIL_KB/1024/1024))GB available"
+fi
+
 if [ $IS_MAC -eq 1 ]; then
   step "Downloading model files into $DEST (13.1 GB, one time only)"
-  # macOS path uses hardened curl: resume-retry loop, because plain HTTP downloads
-  # of large LFS files can truncate mid-stream; the sha256 check below is the
-  # ultimate integrity gate and fails loudly on any corruption.
+  # download semantics: every file lands in .part first and is renamed to its
+  # final name only after the sha256 passes, so the final name only ever holds
+  # verified bytes. Interrupted runs resume the .part automatically - no manual
+  # deletion ever needed. caffeinate keeps the Mac awake during the long download.
   curl_dl() {
-    local url="$1" out="$2" tries=0
-    while [ $tries -lt 6 ]; do
-      curl -fL -C - --retry 3 --retry-all-errors --connect-timeout 20 -o "$out" "$url" && return 0
-      tries=$((tries+1)); echo "  retry $tries for $(basename "$out")"
+    local url="$1" final="$2" sha="$3" tries=0
+    if [ -f "$final" ]; then
+      if echo "$sha  $final" | shasum -a 256 -c - >/dev/null 2>&1; then
+        echo "  $final already present, checksum ok"; return 0
+      fi
+      if [ -z "$url" ]; then
+        echo "  ERROR: pre-staged $final fails its checksum" >&2; return 1
+      fi
+      echo "  existing $final fails checksum - removing and re-downloading"
+      rm -f "$final"
+    fi
+    if [ -z "$url" ]; then
+      echo "  ERROR: $final is missing and has no download source" >&2; return 1
+    fi
+    while [ $tries -lt 4 ]; do
+      if caffeinate -i curl -fL -C - --retry 3 --retry-all-errors --connect-timeout 20 -o "$final.part" "$url"; then
+        if echo "$sha  $final.part" | shasum -a 256 -c - >/dev/null 2>&1; then
+          mv "$final.part" "$final"
+          echo "  $final downloaded and verified"
+          return 0
+        fi
+        echo "  checksum mismatch after download - discarding"
+        rm -f "$final.part"
+      fi
+      tries=$((tries+1)); echo "  retry $tries for $final"
       sleep 2
     done
     return 1
   }
   cd "$DEST"
-  if [ ! -f "$MODEL_FILE" ]; then
-    if [ "$MODEL_FILE" = "$MODEL_URL_FILE" ]; then
-      curl_dl "https://huggingface.co/$MODEL_REPO/resolve/main/$MODEL_URL_FILE" "$MODEL_FILE" || fail "model download failed"
-    fi
+  MURL=""
+  if [ "$MODEL_FILE" = "$MODEL_URL_FILE" ]; then
+    MURL="https://huggingface.co/$MODEL_REPO/resolve/main/$MODEL_URL_FILE"
   fi
-  if [ $WANT_MM -eq 1 ] && [ ! -f "$MMPROJ_FILE" ]; then
-    curl_dl "https://huggingface.co/$MODEL_REPO/resolve/main/$MMPROJ_URL_FILE" "$MMPROJ_FILE" || fail "mmproj download failed"
+  curl_dl "$MURL" "$MODEL_FILE" "$MODEL_SHA256" || fail "model file unavailable"
+  if [ $WANT_MM -eq 1 ]; then
+    curl_dl "https://huggingface.co/$MODEL_REPO/resolve/main/$MMPROJ_URL_FILE" "$MMPROJ_FILE" "$MMPROJ_SHA256" || fail "mmproj download failed"
   fi
-  if [ ! -f vaachas-macos-runtime.tar.gz ]; then
-    curl_dl "https://huggingface.co/$RUNTIME_REPO/resolve/main/vaachas-macos-runtime.tar.gz" vaachas-macos-runtime.tar.gz || fail "runtime download failed"
-  fi
-  echo "  downloads present"
+  curl_dl "https://huggingface.co/$RUNTIME_REPO/resolve/main/vaachas-macos-runtime.tar.gz" vaachas-macos-runtime.tar.gz "$MACOS_PKG_SHA256" || fail "runtime download failed"
 else
   step "Checking Python"
   command -v python3 >/dev/null || fail "python3 not found - install it first (Ubuntu/Debian: sudo apt install python3)"
@@ -149,20 +201,17 @@ if not os.path.exists(os.path.join(dest, pkg)):
 PYEOF
 fi
 
-step "Verifying checksums"
-cd "$DEST"
-if [ $IS_MAC -eq 1 ]; then
-  echo "$MODEL_SHA256  $MODEL_FILE" | shasum -a 256 -c - || fail "model checksum mismatch - delete $MODEL_FILE and retry"
+if [ $IS_MAC -eq 0 ]; then
+  step "Verifying checksums"
+  # linux: macOS files were already verified per-file during download. On any
+  # mismatch here the corrupt file is removed automatically so a re-run simply
+  # resumes/redownloads - no manual deletion needed.
+  cd "$DEST"
+  echo "$MODEL_SHA256  $MODEL_FILE" | sha256sum -c - || { rm -f "$MODEL_FILE"; fail "model checksum mismatch - the corrupt file was removed; re-run the script"; }
   if [ $WANT_MM -eq 1 ]; then
-    echo "$MMPROJ_SHA256  $MMPROJ_FILE" | shasum -a 256 -c - || fail "mmproj checksum mismatch"
+    echo "$MMPROJ_SHA256  $MMPROJ_FILE" | sha256sum -c - || { rm -f "$MMPROJ_FILE"; fail "mmproj checksum mismatch - the corrupt file was removed; re-run the script"; }
   fi
-  echo "$MACOS_PKG_SHA256  vaachas-macos-runtime.tar.gz" | shasum -a 256 -c - || fail "runtime checksum mismatch"
-else
-  echo "$MODEL_SHA256  $MODEL_FILE" | sha256sum -c - || fail "model checksum mismatch - delete and retry"
-  if [ $WANT_MM -eq 1 ]; then
-    echo "$MMPROJ_SHA256  $MMPROJ_FILE" | sha256sum -c - || fail "mmproj checksum mismatch"
-  fi
-  echo "$PKGSHA  $PKG" | sha256sum -c - || fail "runtime checksum mismatch"
+  echo "$PKGSHA  $PKG" | sha256sum -c - || { rm -f "$PKG"; fail "runtime checksum mismatch - the corrupt file was removed; re-run the script"; }
 fi
 
 step "Extracting runtime"
@@ -194,23 +243,25 @@ if [ $LAUNCH -eq 0 ]; then step "Done - launch manually when ready"; exit 0; fi
 step "Launching server"
 MMARGS=()
 if [ $WANT_MM -eq 1 ]; then MMARGS=(--mmproj "$DEST/$MMPROJ_FILE"); fi
+SPECARGS=()
+if [ "$SPEC" = ngram ]; then SPECARGS=(--spec-type ngram-cache); fi
 if [ "$MODE" = mac ]; then
   if [ $WANT_MM -eq 1 ]; then
     echo "NOTE: vision support on Apple Silicon is the least-tested configuration - report issues"
   fi
-  CMD=("$RT/llama-server" -m "$DEST/$MODEL_FILE" --alias vaachas-ternary-30b ${MMARGS[@]+"${MMARGS[@]}"} -ngl 99 -c "$MAC_CTX" -np 1 --host 127.0.0.1 --port 8080)
+  CMD=("$RT/llama-server" -m "$DEST/$MODEL_FILE" --alias vaachas-ternary-30b ${MMARGS[@]+"${MMARGS[@]}"} ${SPECARGS[@]+"${SPECARGS[@]}"} -ngl 99 -c "$MAC_CTX" -np 1 --host 127.0.0.1 --port 8080)
 elif [ "$MODE" = gpu ]; then
   if [ $WANT_MM -eq 1 ]; then
-    CMD=("$RT/llama-server" -m "$DEST/$MODEL_FILE" --alias vaachas-ternary-30b ${MMARGS[@]+"${MMARGS[@]}"} -ngl 99 -c 8192 -np 1 --host 127.0.0.1 --port 8080)
+    CMD=("$RT/llama-server" -m "$DEST/$MODEL_FILE" --alias vaachas-ternary-30b ${MMARGS[@]+"${MMARGS[@]}"} ${SPECARGS[@]+"${SPECARGS[@]}"} -ngl 99 -c 8192 -np 1 --host 127.0.0.1 --port 8080)
   else
-    CMD=("$RT/llama-server" -m "$DEST/$MODEL_FILE" --alias vaachas-ternary-30b -ngl 99 -c 16384 -np 1 --host 127.0.0.1 --port 8080)
+    CMD=("$RT/llama-server" -m "$DEST/$MODEL_FILE" --alias vaachas-ternary-30b ${SPECARGS[@]+"${SPECARGS[@]}"} -ngl 99 -c 16384 -np 1 --host 127.0.0.1 --port 8080)
   fi
 else
   THREADS=$(nproc 2>/dev/null || echo 4)
   case "$THREADS" in ''|*[!0-9]*) THREADS=4;; esac
   [ "$THREADS" -lt 4 ] && THREADS=4
   [ "$THREADS" -gt 32 ] && THREADS=32
-  CMD=(env VAACHAS_V2_Q8=1 OMP_PROC_BIND=close "$RT/llama-server" -m "$DEST/$MODEL_FILE" --alias vaachas-ternary-30b ${MMARGS[@]+"${MMARGS[@]}"} -ngl 0 -c 4096 -np 1 -t "$THREADS" -tb "$THREADS" --host 127.0.0.1 --port 8080)
+  CMD=(env VAACHAS_V2_Q8=1 OMP_PROC_BIND=close "$RT/llama-server" -m "$DEST/$MODEL_FILE" --alias vaachas-ternary-30b ${MMARGS[@]+"${MMARGS[@]}"} ${SPECARGS[@]+"${SPECARGS[@]}"} -ngl 0 -c 4096 -np 1 -t "$THREADS" -tb "$THREADS" --host 127.0.0.1 --port 8080)
 fi
 if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ':8080 '; then
   echo "WARNING: port 8080 already in use - the server may fail to start; check the log"
