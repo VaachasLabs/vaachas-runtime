@@ -76,7 +76,7 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake git build-essential gcc-12 g++-12 libssl3 libgomp1 ca-certificates patchelf libvulkan1 libvulkan-dev mesa-vulkan-drivers
+          apt-get install -y --no-install-recommends cmake git build-essential gcc-12 g++-12 libssl3 libgomp1 ca-certificates patchelf libvulkan1 libvulkan-dev mesa-vulkan-drivers vulkan-tools
           rm -rf /var/lib/apt/lists/*
       - name: Select gcc-12 toolchain
         run: |
@@ -104,11 +104,15 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake git build-essential libssl3 libgomp1 ca-certificates patchelf software-properties-common
+          apt-get install -y --no-install-recommends cmake git build-essential libssl3 libgomp1 ca-certificates patchelf curl gnupg
           # gcc-14 is required for armv9.2-a+sme cpu variants (gcc-12 in jammy
           # base cannot compile them); the toolchain PPA publishes exact gcc-14
           # jammy arm64 builds. Container glibc floor stays 2.35 either way.
-          add-apt-repository -y ppa:ubuntu-toolchain-r/test
+          # add-apt-repository does not work in the minimal container (no gpg
+          # keyring infra) - wire the PPA manually with its documented key.
+          mkdir -p /etc/apt/keyrings
+          curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0xc8ec952e2a0e1fbdc5090f6a2c277a0a352154e5" | gpg --dearmor -o /etc/apt/keyrings/ubuntu-toolchain-r.gpg
+          echo "deb [signed-by=/etc/apt/keyrings/ubuntu-toolchain-r.gpg] https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu jammy main" > /etc/apt/sources.list.d/ubuntu-toolchain-r.list
           apt-get update
           apt-get install -y --no-install-recommends gcc-14 g++-14
           rm -rf /var/lib/apt/lists/*

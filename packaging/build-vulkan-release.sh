@@ -56,8 +56,20 @@ done
 echo "== packaged artifact self-validation"
 cd /tmp
 "$ROOT/dist-out/pkg/vaachas-vulkan-runtime/llama-server" --version 2>&1 | head -3
-"$ROOT/dist-out/pkg/vaachas-vulkan-runtime/llama-server" --list-devices > "$ROOT/dist-out/packaged-scan.log" 2>&1 && echo "PACKAGED-SCAN-RC0" || echo "PACKAGED-SCAN-FAILED rc=$?"
-head -10 "$ROOT/dist-out/packaged-scan.log"
+# loader-level diagnosis first: whether ANY vulkan device is visible to the
+# loader in this environment at all (separates container/ICD issues from
+# artifact/backend issues)
+if command -v vulkaninfo >/dev/null 2>&1; then
+    vulkaninfo --summary 2>&1 | grep -iE "device|api version|error" | head -12 || echo "vulkaninfo produced nothing"
+else
+    echo "vulkaninfo not installed - skipping loader-level probe"
+fi
+VK_LOADER_DEBUG=warn,error "$ROOT/dist-out/pkg/vaachas-vulkan-runtime/llama-server" --list-devices > "$ROOT/dist-out/packaged-scan.log" 2>&1 && echo "PACKAGED-SCAN-RC0" || echo "PACKAGED-SCAN-FAILED rc=$?"
+head -30 "$ROOT/dist-out/packaged-scan.log"
+# the vulkan backend module itself must be loadable: verify its own dependency
+# closure resolves entirely within the package plus system libs
+echo "== vulkan backend module dependency audit"
+ldd "$ROOT/dist-out/pkg/vaachas-vulkan-runtime/libggml-vulkan.so" 2>&1 | grep -iE "not found" && echo "UNRESOLVED-DEPS-FOUND" || echo "module-deps-resolve"
 cd "$ROOT"
 # checksum manifest of the package contents
 cd dist-out/pkg/vaachas-vulkan-runtime
