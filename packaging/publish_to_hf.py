@@ -37,9 +37,10 @@ def hf_file_text(path_in_repo, token):
     return urllib.request.urlopen(req, timeout=60).read().decode("utf-8")
 
 def main():
-    artdir = sys.argv[1]
+    artdir = sys.argv[1] if len(sys.argv) > 1 else "."
     verify_only = "--verify-only" in sys.argv
     matrix_only = "--matrix-only" in sys.argv
+    sync_quickstart = "--sync-quickstart" in sys.argv
     token = os.environ.get("HF_TOKEN", "")
     if matrix_only:
         # publish only extended matrix artifacts; the validated live core
@@ -86,17 +87,120 @@ def main():
         print("VERIFY:", "PASS" if ok else "FAIL")
         sys.exit(0 if ok else 1)
 
+    if sync_quickstart:
+        # quickstart-only synchronization: patch the repo quickstart copy with the
+        # CURRENT live artifact hashes (queried server-side, not from local artifacts)
+        # and upload just the quickstart. Zero artifact impact; use for quickstart
+        # content updates between publications.
+        if not token:
+            print("HF_TOKEN missing"); sys.exit(1)
+        api = HfApi(token=token)
+        req = urllib.request.Request(
+            f"https://huggingface.co/api/models/{REPO}/tree/main",
+            headers={"Authorization": f"Bearer {token}"})
+        tree = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        live = {e.get("path"): (e.get("lfs") or {}).get("oid") for e in tree}
+        pinmap = {
+            "CUDA_PKG_SHA256": "vaachas-cuda-runtime.tar.gz",
+            "CPU_PKG_SHA256": "vaachas-cpu-runtime.tar.gz",
+            "MACOS_PKG_SHA256": "vaachas-macos-runtime.tar.gz",
+        }
+        for var, f in pinmap.items():
+            if not live.get(f):
+                print(f"live hash missing for {f} - refusing to sync"); sys.exit(1)
+        qs_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vaachas-quickstart.sh")
+        with open(qs_path, encoding="utf-8", newline="") as fh:
+            qs = fh.read()
+        qs_new = qs
+        for var, f in pinmap.items():
+            if not re.search(var + r'="[0-9a-f]{64}"', qs_new):
+                print(f"quickstart source missing {var} hash variable"); sys.exit(1)
+            qs_new = re.sub(var + r'="[0-9a-f]{64}"', f'{var}="{live[f]}"', qs_new)
+        if qs_new == qs:
+            print("quickstart already carries live hashes - uploading content anyway for sync")
+        api.upload_file(path_or_fileobj=qs_new.encode(), path_in_repo="vaachas-quickstart.sh",
+                        repo_id=REPO, repo_type="model", commit_message="sync quickstart (platform support + live artifact hashes)")
+        print("quickstart synced:", {v: live[f][:12] for v, f in pinmap.items()})
+        # readback verification: the live anonymous copy must carry the exact pins
+        import time
+        time.sleep(3)
+        req2 = urllib.request.Request(f"https://huggingface.co/{REPO}/resolve/main/vaachas-quickstart.sh")
+        live_qs = urllib.request.urlopen(req2, timeout=60).read().decode("utf-8")
+        bad = []
+        for var, f in pinmap.items():
+            m = re.search(var + r'="([0-9a-f]{64})"', live_qs)
+            if not m or m.group(1) != live[f]:
+                bad.append(var)
+        if bad:
+            print("READBACK MISMATCH on:", bad); sys.exit(1)
+        print("readback verified: all pins live")
+        print("PUBLISH-OK")
+        return
+
     if verify_only:
         # check the quickstart carries the new hashes and the LFS objects match
         qs = hf_file_text("vaachas-quickstart.sh", token or "")
         ok = True
-        for var, f in [("CUDA_PKG_SHA256", "vaachas-cuda-runtime.tar.gz"), ("CPU_PKG_SHA256", "vaachas-cpu-runtime.tar.gz")]:
+        pinpairs = [("CUDA_PKG_SHA256", "vaachas-cuda-runtime.tar.gz"), ("CPU_PKG_SHA256", "vaachas-cpu-runtime.tar.gz")]
+        if "vaachas-macos-runtime.tar.gz" in hashes:
+            pinpairs.append(("MACOS_PKG_SHA256", "vaachas-macos-runtime.tar.gz"))
+        for var, f in pinpairs:
             m = re.search(var + r'="([0-9a-f]{64})"', qs)
             if not m or m.group(1) != hashes[f]:
                 print(f"MISMATCH: live quickstart {var} does not match artifact hash")
                 ok = False
         print("VERIFY:", "PASS" if ok else "FAIL")
         sys.exit(0 if ok else 1)
+
+    if sync_quickstart:
+        # quickstart-only synchronization: patch the repo quickstart copy with the
+        # CURRENT live artifact hashes (queried server-side, not from local artifacts)
+        # and upload just the quickstart. Zero artifact impact; use for quickstart
+        # content updates between publications.
+        if not token:
+            print("HF_TOKEN missing"); sys.exit(1)
+        api = HfApi(token=token)
+        req = urllib.request.Request(
+            f"https://huggingface.co/api/models/{REPO}/tree/main",
+            headers={"Authorization": f"Bearer {token}"})
+        tree = json.loads(urllib.request.urlopen(req, timeout=60).read())
+        live = {e.get("path"): (e.get("lfs") or {}).get("oid") for e in tree}
+        pinmap = {
+            "CUDA_PKG_SHA256": "vaachas-cuda-runtime.tar.gz",
+            "CPU_PKG_SHA256": "vaachas-cpu-runtime.tar.gz",
+            "MACOS_PKG_SHA256": "vaachas-macos-runtime.tar.gz",
+        }
+        for var, f in pinmap.items():
+            if not live.get(f):
+                print(f"live hash missing for {f} - refusing to sync"); sys.exit(1)
+        qs_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vaachas-quickstart.sh")
+        with open(qs_path, encoding="utf-8", newline="") as fh:
+            qs = fh.read()
+        qs_new = qs
+        for var, f in pinmap.items():
+            if not re.search(var + r'="[0-9a-f]{64}"', qs_new):
+                print(f"quickstart source missing {var} hash variable"); sys.exit(1)
+            qs_new = re.sub(var + r'="[0-9a-f]{64}"', f'{var}="{live[f]}"', qs_new)
+        if qs_new == qs:
+            print("quickstart already carries live hashes - uploading content anyway for sync")
+        api.upload_file(path_or_fileobj=qs_new.encode(), path_in_repo="vaachas-quickstart.sh",
+                        repo_id=REPO, repo_type="model", commit_message="sync quickstart (platform support + live artifact hashes)")
+        print("quickstart synced:", {v: live[f][:12] for v, f in pinmap.items()})
+        # readback verification: the live anonymous copy must carry the exact pins
+        import time
+        time.sleep(3)
+        req2 = urllib.request.Request(f"https://huggingface.co/{REPO}/resolve/main/vaachas-quickstart.sh")
+        live_qs = urllib.request.urlopen(req2, timeout=60).read().decode("utf-8")
+        bad = []
+        for var, f in pinmap.items():
+            m = re.search(var + r'="([0-9a-f]{64})"', live_qs)
+            if not m or m.group(1) != live[f]:
+                bad.append(var)
+        if bad:
+            print("READBACK MISMATCH on:", bad); sys.exit(1)
+        print("readback verified: all pins live")
+        print("PUBLISH-OK")
+        return
 
     if not token:
         print("HF_TOKEN missing"); sys.exit(1)
@@ -139,6 +243,8 @@ def main():
             print(f"quickstart source missing {var} hash variable"); sys.exit(1)
     qs_new = re.sub(r'CUDA_PKG_SHA256="[0-9a-f]{64}"', f'CUDA_PKG_SHA256="{hashes["vaachas-cuda-runtime.tar.gz"]}"', qs)
     qs_new = re.sub(r'CPU_PKG_SHA256="[0-9a-f]{64}"', f'CPU_PKG_SHA256="{hashes["vaachas-cpu-runtime.tar.gz"]}"', qs_new)
+    if "vaachas-macos-runtime.tar.gz" in hashes:
+        qs_new = re.sub(r'MACOS_PKG_SHA256="[0-9a-f]{64}"', f'MACOS_PKG_SHA256="{hashes["vaachas-macos-runtime.tar.gz"]}"', qs_new)
     api.upload_file(path_or_fileobj=qs_new.encode(), path_in_repo="vaachas-quickstart.sh",
                     repo_id=REPO, repo_type="model", commit_message="update quickstart for CI-built artifacts")
     print("quickstart updated")

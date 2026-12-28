@@ -1,0 +1,109 @@
+name: quickstart-paths
+
+# Validates the exact user quickstart path on a macOS runner: the real published
+# macOS artifact is downloaded, hash-verified, extracted, scan-checked and launched
+# by the canonical vaachas-quickstart.sh, with the small deterministic synthetic
+# model substituted via the documented env overrides (runner memory cannot hold
+# the 13.1GB production model). The completion probe must reproduce the exact
+# content bytes validated on x86 scalar+SIMD paths - the synthetic construction
+# is power-of-two exact, so any divergence is a real numerics defect signal.
+#
+# Triggered manually and on quickstart changes only: hosted macOS capacity is
+# scarce (see actions/runner#4833), do not run this on every push.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'packaging/vaachas-quickstart.sh'
+      - '.github/workflows/quickstart-paths.yml'
+
+jobs:
+  quickstart-path:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate the synthetic probe model
+        run: |
+          python3 -m pip install -q numpy pyyaml
+          mkdir -p "$HOME/qstest"
+          python3 scripts/vaachas-synthetic-probe.py "$HOME/qstest/synth.gguf" --vocab-size 64 --layers 4
+          shasum -a 256 "$HOME/qstest/synth.gguf" | tee synth.sha
+          echo "expected: a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86 (generator determinism cross-check)"
+
+      - name: Run the exact user quickstart path
+        env:
+          VAACHAS_QS_MODEL_FILE: synth.gguf
+          VAACHAS_QS_MODEL_SHA256: a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86
+        run: |
+          export VAACHAS_QS_MODEL_FILE VAACHAS_QS_MODEL_SHA256
+          # the quickstart pin in the repo copy is the zero-placeholder; the live
+          # HF copy carries the real one. Patch it here exactly the way the
+          # publish workflow does, so this test exercises the publication form.
+          MACSHA=$(python3 -c "import json,urllib.request; d=json.loads(urllib.request.urlopen('https://huggingface.co/api/models/VaachasLabs/vaachas-runtime/tree/main').read()); print(next((e.get('lfs') or {}).get('oid','') for e in d if e.get('path')=='vaachas-macos-runtime.tar.gz'))")
+          echo "live macos artifact sha256: $MACSHA"
+          sed -i '' "s/^MACOS_PKG_SHA256=\"[0-9a-f]*\"/MACOS_PKG_SHA256=\"$MACSHA\"/" packaging/vaachas-quickstart.sh
+          grep '^MACOS_PKG_SHA256' packaging/vaachas-quickstart.sh
+          bash packaging/vaachas-quickstart.sh --dir "$HOME/qstest" 2>&1 | tee qs-run.log
+
+      - name: Probe the quickstart-launched server
+        run: |
+          for i in $(seq 1 30); do
+            curl -s -o /dev/null http://127.0.0.1:8080/health && break
+            sleep 2
+          done
+          curl -s http://127.0.0.1:8080/completion -H 'Content-Type: application/json' \
+            -d '{"prompt":"<t002><t003><t004>","n_predict":8,"temperature":0}' > probe.json
+          python3 scripts/vaachas-probe-check.py probe.json
+
+      - name: Show quickstart evidence
+        if: always()
+        run: |
+          echo '=== quickstart output ==='
+          cat qs-run.log 2>/dev/null | tail -30
+          echo '=== server log tail ==='
+          tail -10 "$HOME/qstest/server.log" 2>/dev/null
+          echo '=== runtime scan probe ==='
+          cat "$HOME/qstest/probe.log" 2>/dev/null | head -8
+
+  quickstart-path-linux-cpu:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate the synthetic probe model
+        run: |
+          python3 -m pip install -q numpy pyyaml
+          mkdir -p "$HOME/qstest"
+          python3 scripts/vaachas-synthetic-probe.py "$HOME/qstest/synth.gguf" --vocab-size 64 --layers 4
+          sha256sum "$HOME/qstest/synth.gguf"
+
+      - name: Run the linux cpu quickstart path
+        env:
+          VAACHAS_QS_MODEL_FILE: synth.gguf
+          VAACHAS_QS_MODEL_SHA256: a02490b959ae6dc940f105d2bcf7a194b29d5e43d3fe1d965308e7e90c172d86
+        run: |
+          export VAACHAS_QS_MODEL_FILE VAACHAS_QS_MODEL_SHA256
+          CPUSHA=$(python3 -c "import json,urllib.request; d=json.loads(urllib.request.urlopen('https://huggingface.co/api/models/VaachasLabs/vaachas-runtime/tree/main').read()); print(next((e.get('lfs') or {}).get('oid','') for e in d if e.get('path')=='vaachas-cpu-runtime.tar.gz'))")
+          echo "live cpu artifact sha256: $CPUSHA"
+          sed -i "s/^CPU_PKG_SHA256=\"[0-9a-f]*\"/CPU_PKG_SHA256=\"$CPUSHA\"/" packaging/vaachas-quickstart.sh
+          grep '^CPU_PKG_SHA256' packaging/vaachas-quickstart.sh
+          bash packaging/vaachas-quickstart.sh --cpu --dir "$HOME/qstest" 2>&1 | tee qs-run.log
+
+      - name: Probe the quickstart-launched server
+        run: |
+          for i in $(seq 1 45); do
+            curl -s -o /dev/null http://127.0.0.1:8080/health && break
+            sleep 2
+          done
+          curl -s http://127.0.0.1:8080/completion -H 'Content-Type: application/json'             -d '{"prompt":"<t002><t003><t004>","n_predict":8,"temperature":0}' > probe.json
+          python3 scripts/vaachas-probe-check.py probe.json
+
+      - name: Show quickstart evidence
+        if: always()
+        run: |
+          echo '=== quickstart output ==='
+          cat qs-run.log 2>/dev/null | tail -25
+          echo '=== server log tail ==='
+          tail -8 "$HOME/qstest/server.log" 2>/dev/null
