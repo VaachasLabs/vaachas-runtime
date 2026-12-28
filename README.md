@@ -33,6 +33,13 @@ cmake -B build -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON
 cmake --build build -j --target llama-server
 ```
 
+macOS (Apple Silicon, Metal):
+
+```sh
+cmake -B build -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_NATIVE=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j --target llama-server
+```
+
 ## Running
 
 ```sh
@@ -41,6 +48,27 @@ cmake --build build -j --target llama-server
 
 Prebuilt binaries for the current release are distributed through the model
 repositories; building from source is only needed for porting or development.
+
+## Speculative decoding
+
+The server supports a unified `--spec` preset: `--spec none` (default),
+`--spec ngram` (ngram-cache, zero extra memory), and `--spec dflash`
+(experimental DFlash draft-model speculation, needs the companion draft
+artifact). Validation status is platform-dependent and deliberately uneven:
+
+- `--spec ngram`: measured ~1.4x realistic single-user speedup on CUDA GPUs.
+  Near-neutral on CPU (measured): CPU decode is compute-bound, so verification
+  batches cost real compute. Untested on Metal.
+- `--spec dflash`: validated on NVIDIA CUDA only (measured 2.3x single-stream
+  decode vs dense; output quality validation pending; greedy bitwise stability
+  not guaranteed). Compiled into the macOS and CPU binaries but untested
+  there — on Apple Silicon it has never run and may not initialize (measured
+  reports welcome as issues); on CPU it is measured slower than dense.
+
+Speculation is single-user only in the current server; do not enable it for
+multi-slot continuous batching. See [docs/speculative.md](docs/speculative.md)
+and [docs/DFLASH-OUTPUT-STABILITY-v1.md](docs/DFLASH-OUTPUT-STABILITY-v1.md)
+for the measured evidence.
 
 ## Reproducible builds and provenance
 
