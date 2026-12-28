@@ -23,7 +23,8 @@ cmake -B build-vk \
   -DGGML_VULKAN=ON \
   -DCMAKE_BUILD_TYPE=Release \
   -DVulkan_INCLUDE_DIR=/tmp/vulkan-headers/include \
-  -DVulkan_LIBRARY=/usr/lib/x86_64-linux-gnu/libvulkan.so \n  $CMAKE_COMMIT_FLAGS
+  -DVulkan_LIBRARY=/usr/lib/x86_64-linux-gnu/libvulkan.so \
+  $CMAKE_COMMIT_FLAGS
 echo "== build"
 cmake --build build-vk -j"$(nproc)" --target llama-server
 
