@@ -50,11 +50,11 @@ jobs:
       - name: Probe the quickstart-launched server
         run: |
           for i in $(seq 1 150); do
-            curl -s -o /dev/null http://127.0.0.1:8080/health && break
+            curl -sf -o /dev/null http://127.0.0.1:8080/health && break
             pgrep -f llama-server >/dev/null || { echo "server process died during load"; tail -20 "$HOME/qstest/server.log"; exit 1; }
             sleep 2
           done
-          curl -s -o /dev/null http://127.0.0.1:8080/health || { echo "server never became healthy in 5 minutes"; tail -20 "$HOME/qstest/server.log"; exit 1; }
+          curl -sf -o /dev/null http://127.0.0.1:8080/health || { echo "server never became healthy in 5 minutes"; tail -20 "$HOME/qstest/server.log"; exit 1; }
           curl -s http://127.0.0.1:8080/completion -H 'Content-Type: application/json' \
             -d '{"prompt":"<t002><t003><t004>","n_predict":8,"temperature":0}' > probe.json
           python3 scripts/vaachas-probe-check.py probe.json
@@ -96,11 +96,11 @@ jobs:
       - name: Probe the quickstart-launched server
         run: |
           for i in $(seq 1 150); do
-            curl -s -o /dev/null http://127.0.0.1:8080/health && break
+            curl -sf -o /dev/null http://127.0.0.1:8080/health && break
             pgrep -f llama-server >/dev/null || { echo "server process died during load"; tail -20 "$HOME/qstest/server.log"; exit 1; }
             sleep 2
           done
-          curl -s -o /dev/null http://127.0.0.1:8080/health || { echo "server never became healthy in 5 minutes"; tail -20 "$HOME/qstest/server.log"; exit 1; }
+          curl -sf -o /dev/null http://127.0.0.1:8080/health || { echo "server never became healthy in 5 minutes"; tail -20 "$HOME/qstest/server.log"; exit 1; }
           curl -s http://127.0.0.1:8080/completion -H 'Content-Type: application/json'             -d '{"prompt":"<t002><t003><t004>","n_predict":8,"temperature":0}' > probe.json
           python3 scripts/vaachas-probe-check.py probe.json
 

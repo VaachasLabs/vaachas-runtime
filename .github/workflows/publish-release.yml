@@ -19,6 +19,11 @@ on:
         required: false
         type: boolean
         default: false
+      sync_quickstart:
+        description: 'sync only the quickstart file with live artifact hashes (no artifact download or upload; artifacts_run_id ignored)'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   publish:
@@ -27,6 +32,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Download artifacts from build run
+        if: inputs.sync_quickstart != true
         uses: actions/download-artifact@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -37,6 +43,7 @@ jobs:
           path: artifacts
 
       - name: Audit and hash artifacts
+        if: inputs.sync_quickstart != true
         run: |
           set -euo pipefail
           ls -la artifacts/
@@ -53,11 +60,19 @@ jobs:
         run: python3 -m pip install --quiet huggingface_hub
 
       - name: Publish to Hugging Face
+        if: inputs.sync_quickstart != true
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: python3 packaging/publish_to_hf.py artifacts ${{ inputs.matrix_only && '--matrix-only' || '' }}
 
+      - name: Sync quickstart to Hugging Face
+        if: inputs.sync_quickstart == true
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: python3 packaging/publish_to_hf.py . --sync-quickstart
+
       - name: Verify live downloads carry the new hashes
+        if: inputs.sync_quickstart != true
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
