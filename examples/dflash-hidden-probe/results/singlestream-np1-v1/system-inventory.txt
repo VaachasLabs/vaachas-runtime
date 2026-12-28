@@ -1,0 +1,105 @@
+=== uname ===
+Linux d9c89f30d0d3 5.15.0-91-generic #101-Ubuntu SMP Tue Nov 14 13:30:08 UTC 2023 x86_64 x86_64 x86_64 GNU/Linux
+=== date ===
+Mon Dec 28 07:40:30 UTC 2026
+=== nvidia-smi ===
+Mon Dec 28 07:40:30 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 610.57.04              KMD Version: 610.57.04     CUDA UMD Version: 13.3     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 4090        On  |   00000000:06:00.0 Off |                  Off |
+| 30%   30C    P8             21W /  300W |       1MiB /  24564MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+=== memory ===
+               total        used        free      shared  buff/cache   available
+Mem:           108Gi       1.5Gi        96Gi       5.0Mi       9.7Gi       105Gi
+Swap:             0B          0B          0B
+=== disk ===
+Filesystem      Size  Used Avail Use% Mounted on
+overlay          80G   66M   80G   1% /
+tmpfs            64M     0   64M   0% /dev
+shm              54G     0   54G   0% /dev/shm
+/dev/sdb        1.0T  178G  847G  18% /etc/hosts
+tmpfs            11G  1.5M   11G   1% /run/nvidia-persistenced/socket
+/dev/sda1       485G   46G  440G  10% /usr/bin/nvidia-smi
+tmpfs           4.0K  4.0K     0 100% /run/nvidia-ctk-hook/cd1a090c-c65b-4363-ab7d-fa9d171c660b
+tmpfs            55G     0   55G   0% /proc/acpi
+tmpfs            55G     0   55G   0% /proc/scsi
+tmpfs            55G     0   55G   0% /sys/firmware
+tmpfs            55G     0   55G   0% /sys/devices/virtual/powercap
+=== cpu ===
+Architecture:                       x86_64
+CPU op-mode(s):                     32-bit, 64-bit
+Address sizes:                      52 bits physical, 57 bits virtual
+Byte Order:                         Little Endian
+CPU(s):                             32
+On-line CPU(s) list:                0-31
+Vendor ID:                          AuthenticAMD
+Model name:                         AMD EPYC 9684X 96-Core Processor
+CPU family:                         25
+Model:                              17
+Thread(s) per core:                 1
+Core(s) per socket:                 32
+Socket(s):                          1
+Stepping:                           2
+BogoMIPS:                           5099.99
+Flags:                              fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm rep_good nopl cpuid extd_apicid tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy svm cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw perfctr_core invpcid_single ssbd ibrs ibpb stibp vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx512_bf16 clzero xsaveerptr wbnoinvd arat npt lbrv nrip_save tsc_scale vmcb_clean flushbyasid pausefilter pfthreshold v_vmsave_vmload vgif avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq la57 rdpid fsrm flush_l1d arch_capabilities
+Virtualization:                     AMD-V
+Hypervisor vendor:                  KVM
+Virtualization type:                full
+L1d cache:                          2 MiB (32 instances)
+L1i cache:                          2 MiB (32 instances)
+L2 cache:                           16 MiB (32 instances)
+L3 cache:                           512 MiB (32 instances)
+NUMA node(s):                       1
+NUMA node0 CPU(s):                  0-31
+Vulnerability Gather data sampling: Not affected
+Vulnerability Itlb multihit:        Not affected
+Vulnerability L1tf:                 Not affected
+Vulnerability Mds:                  Not affected
+Vulnerability Meltdown:             Not affected
+Vulnerability Mmio stale data:      Not affected
+Vulnerability Retbleed:             Not affected
+Vulnerability Spec rstack overflow: Mitigation; safe RET
+Vulnerability Spec store bypass:    Mitigation; Speculative Store Bypass disabled via prctl and seccomp
+Vulnerability Spectre v1:           Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:           Mitigation; Retpolines, IBPB conditional, IBRS_FW, STIBP disabled, RSB filling, PBRSB-eIBRS Not affected
+Vulnerability Srbds:                Not affected
+Vulnerability Tsx async abort:      Not affected
+=== nvcc ===
+nvcc: NVIDIA (R) Cuda compiler driver
+Copyright (c) 2005-2024 NVIDIA Corporation
+Built on Thu_Mar_28_02:18:24_PDT_2024
+Cuda compilation tools, release 12.4, V12.4.131
+Build cuda_12.4.r12.4/compiler.34097967_0
+=== cmake ===
+cmake version 3.22.1
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
+=== gcc ===
+gcc (Ubuntu 11.4.0-1ubuntu1~22.04) 11.4.0
+=== ipinfo ===
+{
+  "ip": "[REDACTED_PUBLIC_IP]",
+  "city": "El Segundo",
+  "region": "California",
+  "country": "US",
+  "loc": "33.9192,-118.4165",
+  "org": "AS12195 RFX Inc",
+  "postal": "90245",
+  "timezone": "America/Los_Angeles",
+  "readme": "https://ipinfo.io/missingauth"
+}

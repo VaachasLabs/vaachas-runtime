@@ -1,0 +1,84 @@
+{
+  "format_version": 2,
+  "created_utc": "2026-12-28T07:51:53Z",
+  "settings": {
+    "cycles": 1,
+    "n_predict": 32,
+    "warmup_predict": 16,
+    "parallel": 1,
+    "ctx": 32768,
+    "batch": 2048,
+    "ubatch": 512,
+    "threads": 32,
+    "target_ngl": 999,
+    "draft_ngl": 999,
+    "dflash_n_max": 15,
+    "dflash_n_ubatch": 512,
+    "dflash_p_min": 0.0,
+    "ngram_n_max": 3,
+    "flash_attention": "on",
+    "require_full_limit": true,
+    "ngram_cache_persistence": "in-memory cache persists across the distinct prompts inside one wave only; every wave uses a fresh server, preventing exact cross-cycle prompt replay"
+  },
+  "platform": {
+    "python": "3.10.12 (main, Dec  2 2026, 15:13:05) [GCC 11.4.0]",
+    "platform": "Linux-5.15.0-91-generic-x86_64-with-glibc2.35",
+    "machine": "x86_64",
+    "gpus": [
+      "NVIDIA GeForce RTX 4090, 610.57.04, 24564 MiB"
+    ]
+  },
+  "server_binary": {
+    "path": "/root/dflash-singlestream/build-runtime/bin/llama-server",
+    "sha256": "fdb467bbcce065c292ddf0f61999997c5a6bd7d5674f5b59e7d5f35c0a4dd401"
+  },
+  "target_model": {
+    "path": "/root/dflash-singlestream/models/vaachas/vaachas-ternary-30b.gguf",
+    "sha256": "2f7e000ce786c7af77b57aa87d467def964ab163f0cafc3ba3f49c4751f679c6"
+  },
+  "draft_model": {
+    "path": "/root/dflash-singlestream/models/draft-q8/dflash-Muse-Glimmer-1.5-30B-Q8_0.gguf",
+    "sha256": "b261158ba7a3944c723da189adaa5f0f92fefe71310b4e7ae4bdd96c02331235"
+  },
+  "prompts": [
+    {
+      "name": "coding",
+      "path": "/root/dflash-singlestream/runtime/examples/dflash-hidden-probe/prompts/coding.txt",
+      "sha256": "d0df700dd1905361105e671d78932c3733351bf823e10841cd0a8968632a2e51",
+      "bytes": 1392,
+      "expected_tokens": 272
+    },
+    {
+      "name": "reasoning",
+      "path": "/root/dflash-singlestream/runtime/examples/dflash-hidden-probe/prompts/reasoning.txt",
+      "sha256": "63af7f9b6df8eb48af13921cf2c7495d42d2987c99e16af7c797b5abc3f779a2",
+      "bytes": 1350,
+      "expected_tokens": 283
+    },
+    {
+      "name": "tool-call",
+      "path": "/root/dflash-singlestream/runtime/examples/dflash-hidden-probe/prompts/tool-call.txt",
+      "sha256": "42fd5b009e31cdf886762ecdb01376b3c86169bb249bcfe657a4c6624c433fd3",
+      "bytes": 1352,
+      "expected_tokens": 271
+    }
+  ],
+  "schedule": [
+    {
+      "cycle": 0,
+      "arm": "dense",
+      "position_in_interleaving": 0
+    },
+    {
+      "cycle": 0,
+      "arm": "ngram",
+      "position_in_interleaving": 1
+    },
+    {
+      "cycle": 0,
+      "arm": "dflash",
+      "position_in_interleaving": 2
+    }
+  ],
+  "note": "Exclusive-GPU paired np=1 measurement. Each wave uses a fresh server, one controlled non-measurement warmup request, then the three distinct fixed prompts sequentially. Wall time is client request latency including prompt evaluation; decode throughput excludes prompt evaluation using server timings. Waves are interleaved by cycle to cancel order bias."
+}

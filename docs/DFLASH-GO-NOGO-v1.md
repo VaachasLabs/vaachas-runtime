@@ -1,5 +1,7 @@
 # DFlash go/no-go analysis v1
 
+> Update 2026-12-28: the single-stream follow-up has now been measured. See `DFLASH-SINGLESTREAM-RESULTS-v1.md` and `DFLASH-GO-NOGO-v2.md`. The statement in this v1 document that single-stream remained unproven was correct when written, but is no longer the current decision state.
+
 Date: 2026-12-27
 Branch: `dflash-spike`
 Evidence documented through commit: `74f9a7c412c26c3b0b5b9e68efebdc3d21030dc6` and ancestors
