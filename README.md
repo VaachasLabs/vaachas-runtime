@@ -61,9 +61,12 @@ artifact). Validation status is platform-dependent and deliberately uneven:
   batches cost real compute. Untested on Metal.
 - `--spec dflash`: validated on NVIDIA CUDA only (measured 2.3x single-stream
   decode vs dense; output quality validation pending; greedy bitwise stability
-  not guaranteed). Compiled into the macOS and CPU binaries but untested
-  there — on Apple Silicon it has never run and may not initialize (measured
-  reports welcome as issues); on CPU it is measured slower than dense.
+  not guaranteed). The quickstart offers it outside CUDA as an alpha-untested
+  opt-in with explicit interactive confirmation (or `--allow-untested` for
+  scripted use): on Apple Silicon it has never run and may not initialize
+  (measured reports welcome as issues); on CPU it is measured slower than
+  dense (1.6 vs 2.8 tok/s on a many-core AVX-512 Xeon), so the consent path
+  there is for experimenters only.
 
 Speculation is single-user only in the current server; do not enable it for
 multi-slot continuous batching. See [docs/speculative.md](docs/speculative.md)
